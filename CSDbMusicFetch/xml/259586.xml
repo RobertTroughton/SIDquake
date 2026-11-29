@@ -55,7 +55,7 @@ During its activity, Hokuto Force was in coop with: &amp;lt;group id=3416&amp;gt
 <BaseCountry>Italy</BaseCountry>
 <FoundYear>1988</FoundYear>
 <Website>http://www.hokutoforce.c64.org</Website>
-<Rating>9.12</Rating>
+<Rating>9.15</Rating>
 <Grouptypes><Grouptype>Cracker Group</Grouptype>
 <Grouptype>Demo Group</Grouptype>
 <Grouptype>Game Development Group</Grouptype>
@@ -152,14 +152,14 @@ https://dirquake.c64demo.com : a tool - mostly for C64GFX.com - to quickly grab 
 <DataSize>4371</DataSize>
 </SID>
 </UsedSIDs>
-<DownloadLinks><DownloadLink><Link>https://csdb.dk/getinternalfile.php/277498/maneaterv4pom5.prg</Link>
-<CounterLink>https://csdb.dk/release/download.php?id=319398</CounterLink>
-<Downloads>264</Downloads>
+<DownloadLinks><DownloadLink><Link>https://csdb.dk/getinternalfile.php/277551/ManeaterV4pom5.sid</Link>
+<CounterLink>https://csdb.dk/release/download.php?id=319452</CounterLink>
+<Downloads>126</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
-<DownloadLink><Link>https://csdb.dk/getinternalfile.php/277551/ManeaterV4pom5.sid</Link>
-<CounterLink>https://csdb.dk/release/download.php?id=319452</CounterLink>
-<Downloads>111</Downloads>
+<DownloadLink><Link>https://csdb.dk/getinternalfile.php/277498/maneaterv4pom5.prg</Link>
+<CounterLink>https://csdb.dk/release/download.php?id=319398</CounterLink>
+<Downloads>268</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
 </DownloadLinks>
@@ -208,6 +208,12 @@ While still lying in bed at 7 am in 2019 one morning, I got very excited when I 
 https://www.youtube.com/watch?v=3zpw4NeLQq0
 
 That video sparked my interest for the c64 scene again. I got in touch with Jazzcat after 23 years and soon I became a member of Onslaught again.
+
+- &amp;lt;group id="10912"&amp;gt;:
+
+- &amp;lt;group id="11092"&amp;gt;:
+
+- &amp;lt;group id="12860"&amp;gt;:
 
 If you want to get to know me a bit closer dont miss to check:
 &amp;lt;release id="219574"&amp;gt;, &amp;lt;release id="203363"&amp;gt;, &amp;lt;release id="256305"&amp;gt; or &amp;lt;release id="256565"&amp;gt; ;-)</Trivia>

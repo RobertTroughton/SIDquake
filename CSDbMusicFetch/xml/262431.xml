@@ -24,7 +24,7 @@ During its activity, Hokuto Force was in coop with: &amp;lt;group id=3416&amp;gt
 <BaseCountry>Italy</BaseCountry>
 <FoundYear>1988</FoundYear>
 <Website>http://www.hokutoforce.c64.org</Website>
-<Rating>9.12</Rating>
+<Rating>9.15</Rating>
 <Grouptypes><Grouptype>Cracker Group</Grouptype>
 <Grouptype>Demo Group</Grouptype>
 <Grouptype>Game Development Group</Grouptype>
@@ -61,14 +61,14 @@ http://www.retroperks.com</HandleStory>
 </Handle>
 </Credit>
 </Credits>
-<DownloadLinks><DownloadLink><Link>https://csdb.dk/getinternalfile.php/280899/separate ways.prg</Link>
-<CounterLink>https://csdb.dk/release/download.php?id=322935</CounterLink>
-<Downloads>201</Downloads>
+<DownloadLinks><DownloadLink><Link>https://csdb.dk/getinternalfile.php/280900/separate ways.sid</Link>
+<CounterLink>https://csdb.dk/release/download.php?id=322936</CounterLink>
+<Downloads>111</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
-<DownloadLink><Link>https://csdb.dk/getinternalfile.php/280900/separate ways.sid</Link>
-<CounterLink>https://csdb.dk/release/download.php?id=322936</CounterLink>
-<Downloads>102</Downloads>
+<DownloadLink><Link>https://csdb.dk/getinternalfile.php/280899/separate ways.prg</Link>
+<CounterLink>https://csdb.dk/release/download.php?id=322935</CounterLink>
+<Downloads>208</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
 </DownloadLinks>
@@ -266,12 +266,6 @@ https://tegperu.org/tegperu/default.jsp</Trivia>
 </Scener>
 <FreelanceFunctions><Function>Coder</Function>
 <Function>Cracker</Function>
-<Function>Hacker</Function>
-<Function>Hardware-Guru</Function>
-<Function>Importer</Function>
-<Function>Mega Swapper</Function>
-<Function>Original Supplier</Function>
-<Function>Tester</Function>
 </FreelanceFunctions>
 </Handle>
 </CSDbEntry>
