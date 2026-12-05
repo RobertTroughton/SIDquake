@@ -190,6 +190,12 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; height * FFT_HEIGHT_SCALE * (height / max) ^ (FFT_HEIGHT_GAMMA - 1).
 .const FFT_HEIGHT_SCALE					= 0.85
 .const FFT_HEIGHT_GAMMA					= 2.5
+//; The live analysis is the opposite: each voice lights one bar and two octave
+//; ghosts, a few thin spikes. Each bar is spread to both sides, a neighbour
+//; standing at least LIVE_SPREAD of the bar beside it, and the result scaled
+//; by LIVE_HEIGHT_SCALE so the merged shape leaves the flames room.
+.const LIVE_SPREAD						= 0.8
+.const LIVE_HEIGHT_SCALE				= 0.75
 
 //; The two border bands: 8 unexpanded sprites side by side, centred, one row
 //; above the screen (the logo) and one below it (the text).
@@ -329,11 +335,14 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; =============================================================================
 
 previousHeights:            .fill NUM_FREQUENCY_BARS, 0
-#if SPECTROMETER_BAKED
+//; The heights the bars are drawn at.
 shownHeights:               .fill NUM_FREQUENCY_BARS, 0
+#if SPECTROMETER_BAKED
 fftHeightCurve:             .fill MAX_BAR_HEIGHT + 1, round(MAX_BAR_HEIGHT * FFT_HEIGHT_SCALE * pow(i / MAX_BAR_HEIGHT, FFT_HEIGHT_GAMMA))
 #else
-.label shownHeights = smoothedHeights
+spreadHeights:              .fill NUM_FREQUENCY_BARS, 0
+spreadTable:                .fill MAX_BAR_HEIGHT + 1, floor(i * LIVE_SPREAD)
+liveHeightScale:            .fill MAX_BAR_HEIGHT + 1, round(i * LIVE_HEIGHT_SCALE)
 #endif
 
 //; Set by the clock (TimerPlot) when timerChars changed; cleared when drawn.
@@ -455,9 +464,11 @@ MainLoop:
 
     jsr CheckKeyboard
 
-	jsr ApplySmoothing
 #if SPECTROMETER_BAKED
+	jsr ApplySmoothing
 	jsr ShapeHeights
+#else
+	jsr SpreadBars
 #endif
 
 	jsr RenderBars
@@ -1422,6 +1433,40 @@ ShapeHeights:
 	sta shownHeights, y
 	dey
 	bpl !loop-
+	rts
+#else
+//; Spread this frame's bars sideways: once left to right, once back, each bar
+//; taking the larger of its own height and what the bar before it passes on.
+SpreadBars:
+	lda #$00
+	ldx #$00
+!right:
+	tay
+	lda spreadTable, y
+	cmp barHeights, x
+	bcs !keep+
+	lda barHeights, x
+!keep:
+	sta spreadHeights, x
+	inx
+	cpx #NUM_FREQUENCY_BARS
+	bne !right-
+
+	lda #$00
+	ldx #NUM_FREQUENCY_BARS - 1
+!left:
+	tay
+	lda spreadTable, y
+	cmp spreadHeights, x
+	bcs !keep+
+	lda spreadHeights, x
+!keep:
+	tay
+	lda liveHeightScale, y
+	sta shownHeights, x
+	tya
+	dex
+	bpl !left-
 	rts
 #endif
 

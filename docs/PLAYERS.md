@@ -219,8 +219,18 @@ only read by the CPU.
 **FFT heights.** The baked FFT data keeps every band that carries signal near
 full height, which fills the screen and leaves the flames no room. The FFT
 variant passes each height through `fftHeightCurve` (`FFT_HEIGHT_SCALE`,
-`FFT_HEIGHT_GAMMA`) before drawing; realtime and shadow heights are used as
-they come.
+`FFT_HEIGHT_GAMMA`) before drawing.
+
+**Live heights.** Realtime and shadow analysis light one bar per voice plus two
+octave ghosts, which on its own gives a few thin spikes with nothing between
+them. Those variants skip `ApplySmoothing` and run `SpreadBars` in its place,
+at about the same cost: one pass left to right and one back, each bar taking
+the larger of its own height and `LIVE_SPREAD` times the height the bar before
+it passed on. A voice becomes a peak with a slope on each side, and slopes from
+neighbouring voices join into one body. `LIVE_HEIGHT_SCALE` then lowers the
+result so the flames keep the top rows. Both are tables (`spreadTable`,
+`liveHeightScale`), and the drawn heights of every variant end up in
+`shownHeights`, which is what `RenderBars` and `FireStep` read.
 
 `scripts/fire-check.js` runs an export in VICE and measures the borders, the
 three sprite bands, the mirror and the flames. See
