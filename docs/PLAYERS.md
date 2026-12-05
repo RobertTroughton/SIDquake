@@ -201,6 +201,16 @@ written for the cell and, with `ora`, for its mirror image in the lower half.
 Columns are visited in a scattered order (`fireOrder`), so the fire does not
 sweep across the screen.
 
+**Wind.** The unrolled fire rows exist three times (`fireRows` macro): the
+1:2:1 copy, and two that take a cell from the cell under it and the one to that
+cell's left or right (1:3), which moves the heat three quarters of a column
+sideways per row. `UpdateWind` runs once a frame and sums two sines of
+different periods (`WIND_SPEED_A`, `WIND_SPEED_B`). The sign of the sum picks
+the side for that frame, and its size is the chance that a fire step uses the
+leaning copy, up to `WIND_STRENGTH` where both sines peak together. Mixing the
+copies step by step gives a lean anywhere between none and the full shift, and
+the flames sway slowly from side to side without repeating for a long time.
+
 **Budget.** Bars are drawn before flames. `RenderBars` skips a column whose
 height did not change and redraws only the tip row when the tip stays in the
 same row. The main loop then runs `FIRE_COLUMNS_MINIMUM` fire steps, and up to

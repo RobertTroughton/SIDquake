@@ -180,6 +180,15 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; when the frame has no time to spare.
 .const FIRE_COLUMNS_PER_FRAME			= 10
 .const FIRE_COLUMNS_MINIMUM				= 4
+//; Wind. A fire step that leans takes a cell from the cell under it and the one
+//; to that cell's side (1:3) in place of the three under it, which moves the
+//; heat three quarters of a column sideways. The wind is the sum of two sines:
+//; its sign picks the side and its size the share of steps that lean, up to
+//; WIND_STRENGTH where both sines peak together. The speeds are 8.8 fixed
+//; point steps through the sine table per frame.
+.const WIND_STRENGTH					= 0.6
+.const WIND_SPEED_A						= $00a0
+.const WIND_SPEED_B						= $0067
 //; How much brighter the bottom pixel row of a flame char is than its top one,
 //; in flame levels: the dither carries on from one cell into the next.
 .const FLAME_CELL_GRADIENT				= 3.0
@@ -471,6 +480,7 @@ MainLoop:
 	jsr SpreadBars
 #endif
 
+	jsr UpdateWind
 	jsr RenderBars
 
 	//; The first few columns are worked whether or not the next frame is
@@ -1215,6 +1225,55 @@ fireTip:        .byte $00
 fireStart:      .byte $00
 fireSeed:       .byte $00
 fireNoise:      .byte $00
+//; Which copy of the fire rows this step runs, as an offset into fireRowLo/Hi.
+fireVariant:    .byte $00
+
+.const WIND_CALM  = 0
+.const WIND_LEFT  = HALF_ROWS
+.const WIND_RIGHT = 2 * HALF_ROWS
+
+//; Each sine reaches a quarter of the byte range, so their sum doubled is the
+//; chance in 256 that a step leans.
+windSine:       .fill 256, round(63 * WIND_STRENGTH * sin(toRadians(i * 360 / 256)))
+windPhaseA:     .word $0000
+windPhaseB:     .word $4000
+windChance:     .byte $00
+windVariant:    .byte WIND_LEFT
+
+//; Once a frame: move both sines on and set this frame's side and chance.
+UpdateWind:
+	clc
+	lda windPhaseA
+	adc #<WIND_SPEED_A
+	sta windPhaseA
+	lda windPhaseA + 1
+	adc #>WIND_SPEED_A
+	sta windPhaseA + 1
+	tax
+	clc
+	lda windPhaseB
+	adc #<WIND_SPEED_B
+	sta windPhaseB
+	lda windPhaseB + 1
+	adc #>WIND_SPEED_B
+	sta windPhaseB + 1
+	tay
+	lda windSine, x
+	clc
+	adc windSine, y
+	bpl !right+
+	eor #$ff
+	clc
+	adc #$01
+	ldx #WIND_LEFT
+	bne !set+
+!right:
+	ldx #WIND_RIGHT
+!set:
+	asl
+	sta windChance
+	stx windVariant
+	rts
 
 .const OPCODE_RTS = $60
 .const OPCODE_LDA_ABSY = $b9
@@ -1232,6 +1291,12 @@ FireStep:
 	inc fireRandomIndex
 	ldx fireRandomIndex
 	lda fireRandom, x
+	ldx #WIND_CALM
+	cmp windChance
+	bcs !calm+
+	ldx windVariant
+!calm:
+	stx fireVariant
 	and #FIRE_SEED_NOISE
 	sta fireNoise
 
@@ -1288,7 +1353,10 @@ FireStep:
 
 	//; Flames: rows fireStart to fireTip - 1. The unrolled rows run on to the
 	//; bottom, so the row at the tip is made to return for this one call.
-	ldx fireTip
+	lda fireTip
+	clc
+	adc fireVariant
+	tax
 	lda fireRowLo, x
 	sta !close+ + 1
 	sta !reopen+ + 1
@@ -1298,7 +1366,10 @@ FireStep:
 	lda #OPCODE_RTS
 !close:
 	sta $ffff
-	ldx fireStart
+	lda fireStart
+	clc
+	adc fireVariant
+	tax
 	lda fireRowLo, x
 	sta !flames+ + 1
 	lda fireRowHi, x
@@ -1328,12 +1399,15 @@ feedEntryLo:    .fill HALF_ROWS, <(FeedRows + (max(0, i - FIRST_BAR_ROW) * FEED_
 feedEntryHi:    .fill HALF_ROWS, >(FeedRows + (max(0, i - FIRST_BAR_ROW) * FEED_ROW_BYTES))
 
 .const FIRE_ROW_BYTES = 29
-FireRows:
+.const FIRE_ROWS_BYTES = (HALF_ROWS - 1) * FIRE_ROW_BYTES + 4
+//; The unrolled rows, taking each cell from the cells at columns a, b and c of
+//; the row below (1:1:2). Column 1 is the cell straight under it.
+.macro fireRows(a, b, c) {
 	.for (var row = 0; row < HALF_ROWS - 1; row++) {
-		lda heat + ((row + 1) * HEAT_STRIDE) + 0, y
-		adc heat + ((row + 1) * HEAT_STRIDE) + 2, y
+		lda heat + ((row + 1) * HEAT_STRIDE) + a, y
+		adc heat + ((row + 1) * HEAT_STRIDE) + b, y
 		lsr
-		adc heat + ((row + 1) * HEAT_STRIDE) + 1, y
+		adc heat + ((row + 1) * HEAT_STRIDE) + c, y
 		lsr
 		tax
 		lda coolTable, x
@@ -1343,12 +1417,19 @@ FireRows:
 		ora #FLAME_CHAR_MIRROR - FLAME_CHAR
 		sta SCREEN_ADDRESS + ((TOTAL_ROWS - 1 - row) * 40), y
 	}
-	.errorif (* - FireRows) != (HALF_ROWS - 1) * FIRE_ROW_BYTES, "FIRE_ROW_BYTES does not match the unrolled fire rows"
 	//; Where a bar with its tip on the bottom row closes the rows
 	lda heat, y
 	rts
-fireRowLo:      .fill HALF_ROWS, <(FireRows + (i * FIRE_ROW_BYTES))
-fireRowHi:      .fill HALF_ROWS, >(FireRows + (i * FIRE_ROW_BYTES))
+}
+//; Three copies, in the order of WIND_CALM, WIND_LEFT and WIND_RIGHT. Flames
+//; that lean left take their heat from the right.
+FireRows:
+	fireRows(0, 2, 1)
+	.errorif (* - FireRows) != FIRE_ROWS_BYTES, "FIRE_ROW_BYTES does not match the unrolled fire rows"
+	fireRows(1, 2, 2)
+	fireRows(1, 0, 0)
+fireRowLo:      .fill 3 * HALF_ROWS, <(FireRows + (floor(i / HALF_ROWS) * FIRE_ROWS_BYTES) + (mod(i, HALF_ROWS) * FIRE_ROW_BYTES))
+fireRowHi:      .fill 3 * HALF_ROWS, >(FireRows + (floor(i / HALF_ROWS) * FIRE_ROWS_BYTES) + (mod(i, HALF_ROWS) * FIRE_ROW_BYTES))
 
 .const SCAN_ROW_BYTES = 5
 ScanRows:
