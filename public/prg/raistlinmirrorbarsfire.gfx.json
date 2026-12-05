@@ -1,0 +1,49 @@
+{
+  "player": "RaistlinMirrorBarsFire.asm",
+  "variants": [
+    "RaistlinMirrorBarsFire",
+    "RaistlinMirrorBarsFireFFT",
+    "RaistlinMirrorBarsFireShadow"
+  ],
+  "base": "0x4000",
+  "size": "0x4000",
+  "segments": [
+    {
+      "name": "Data Block",
+      "addr": "0x4000",
+      "size": "0x0100",
+      "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAJCQICCAgKCgcHAQEBAQcHCgoICAICCQkBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "name": "Logo Sprites",
+      "addr": "0x6800",
+      "size": "0x0200"
+    },
+    {
+      "name": "Text Sprites",
+      "addr": "0x6A00",
+      "size": "0x0200"
+    },
+    {
+      "name": "Screen",
+      "addr": "0x7000",
+      "size": "0x0400"
+    },
+    {
+      "name": "Font",
+      "addr": "0x7800",
+      "size": "0x0300"
+    },
+    {
+      "name": "Flame Chars",
+      "addr": "0x7D00",
+      "size": "0x0100",
+      "data": "AAAAAAAAAAAAAAAAiAAiAIgAAACIACIAiAAiAKoAqgCqACIAqkSqAKoAqgCqRKoRqkSqEapVqhGqRKoRqlWqVapVqlWqVapVqlWqVe5Vu1XuVapV7lW7Ve5Vu1X/Vf9V/1W7Vf/d/1X/Vf9V/93/d//d/3f///93/93/d/////8AAAAAAAAAAAAiAIgAAAAAACIAiAAAAIgAqgCqACIAiACqRKoAIgCqEapEqgCqAKoRqlWqEapEqlWqVaoRqkSqVapVqlWqVapVu1XuVapVqlW7Ve5VqlXuVf9V/1W7Ve5V/93/VbtV/3f/3f9V/1X/d////3f/3f//////d//d/w=="
+    },
+    {
+      "name": "Bar Chars",
+      "addr": "0x7F00",
+      "size": "0x0100"
+    }
+  ]
+}

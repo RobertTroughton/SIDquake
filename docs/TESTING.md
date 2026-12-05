@@ -32,6 +32,8 @@ The rest:
   still answer what their version constants pinned, so stored scan results
   are not read back across a change (see [`ANALYSIS.md`](ANALYSIS.md)).
 - `scripts/test-logo-fit.js`: the logo placement maths.
+- `scripts/test-sprite-strip.js`: a logo strip becomes sprite bytes and one
+  colour per sprite.
 - `scripts/test-c64-render.js`, `scripts/test-image-memory.js`: the C64 preview
   matches the export, and converted pictures keep their real memory footprint.
 - `scripts/test-resid-engine.js`: the reSID engine the fast song-length scan
@@ -103,8 +105,23 @@ Both take `--method` (which bar data to export with) and share
 `scripts/make-test-logo.js`: a shipped gallery logo's artwork stops short of the
 band and hides anything that goes wrong at its bottom edge.
 
+`scripts/fire-check.js` does the same for RaistlinMirrorBarsFire, which opens
+the top and bottom borders. A `$d011` write that lands late closes a border
+over the text or the logo for a frame. The script renders a set of frames and
+checks that the logo and both text lines are in the borders, that nothing else
+is drawn there, that the lower half of the screen mirrors the upper half, that
+the clock moves and that flames reach the rows above the tallest bar. It takes
+`--method`, `--sid`, `--frames` and `--keep`. The default tune is multi-speed,
+which puts a second play call in the middle of every frame; the shadow method
+only takes single-speed tunes, so give it `--sid`. Run it after touching the
+player's IRQ handlers, its sprite set-up or `INC/multicallirq.asm`.
+
 ## Slow checks to run by hand
 
+- `scripts/sample-d64.js <visualizer> <out.d64> <tune.sid>[:method] ...` to try
+  a player on a real machine or in an emulator: exports each tune through the
+  page and writes the `.prg` files to one disk image with VICE's `c1541`. Needs
+  Playwright.
 - `scripts/vice-play-rate.js <export.prg> --play=XXXX [--skip=N] [--calls=500]`
   when a tune sounds slow in an export: runs it in VICE, breaks on the play
   address and reports play calls per raster frame (2 for a realtime-analysis

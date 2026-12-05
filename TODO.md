@@ -695,6 +695,8 @@ left:
 ## Assembly / players
 - **`SetupStableRaster` is PAL-only** (`SIDPlayers/INC/stablerastersetup.asm`) — writes the PAL `$DC06` latch unconditionally; NTSC exports jitter. Gate the latch on the clock-type byte. [asm — rebuild + NTSC test]
 - **`WithLogo` players are near-clone forks** of their base players — fold behind a `HAS_LOGO` define.
+- **RaistlinMirrorBarsFire leaves an FFT export less room** than RaistlinMirrorBars: its code is about twice the size, its graphics span bank+$2800 to the bank end with two unused 1 KB gaps (bank+$2C00, bank+$3400), and it cannot use the `$C000` bank (see `docs/PLAYERS.md`). Flex-Lundia's FFT bake fits the base player and not this one. Packing sprites, screen and charset into bank+$3000-$3FFF would give 2 KB back; that alone does not make Flex-Lundia fit. [asm — rebuild + `scripts/fire-check.js`]
+- **RaistlinMirrorBarsFire shows the first 18 characters of the artist and no song length.** A third text line, or the length in place of the artist when one is known, would need more sprite rows or a second sprite band. [asm]
 
 ## Memory / relocation — V2.01: full memory configurability
 Goal: every visualizer uses the code-only model, and the exporter can place each

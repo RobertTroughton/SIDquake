@@ -130,6 +130,70 @@ pitches: tunes pitch their noise anywhere from `$05` to `$FF`.
 `scripts/test-piano.js` (in `npm test`) runs these routines in the 6510
 emulator; `scripts/piano-lit-count.js` reports how many keys a tune keeps lit.
 
+## Mirror bars with fire
+
+`RaistlinMirrorBarsFire` is RaistlinMirrorBars with three additions: flames
+above and below the bars, a sprite logo in the top border and the song text in
+the bottom border. It ships in all three bar-data methods.
+
+**Screen.** One screen buffer of 24 char rows, 12 above the centre line and 12
+below. A bar is at most 9 rows tall, so each half keeps 3 rows that only flames
+reach. `$d011` YSCROLL is 7, which centres the 24 rows in the window. Colour RAM
+is written once at start-up from `fireRowColors` in the data block, one colour
+per row, bright at the centre and dark at the outer edge. Nothing writes colour
+RAM after that: a flame changes shade by rising into the next row.
+
+**Borders.** `MusicFrameHandler` (raster line 248) clears RSEL so the bottom
+border never starts, and moves the eight sprites to the text band.
+`TopBorderHandler` (line 4) sets RSEL again, moves the sprites to the logo band
+and redraws the clock when it has changed. The last byte of the VIC bank is
+kept zero, since the VIC shows it across the opened border. That rules out the
+`$C000` bank, where the byte is half of the IRQ vector; the layout's `size`
+runs to the bank end so the exporter never picks it. Both bands are
+eight unexpanded hires sprites side by side, 192 pixels wide, starting at
+sprite X 88.
+
+**Logo.** The exporter converts a 192x21 picture into the eight logo sprites
+and one colour per sprite (`public/sprite-strip.js`, see
+[`EXPORT.md`](EXPORT.md)). The default is
+`public/PNG/SpriteLogos/0-default.png`, written by
+`scripts/make-sprite-logo.js`.
+
+**Text.** The text band is two lines of 24 characters drawn into the sprites
+at start-up from the 1x1 font: the song name on sprite rows 0-7, and on rows
+13-20 the artist (first 18 characters) with the `MM:SS` clock at the right. The
+clock comes from `INC/timer.asm` built with `TIMER_EXTERNAL_DRAW`: `DrawTimer`
+fills `timerChars` and jumps to the player's `TimerPlot`, which only raises a
+flag. The redraw itself happens in `TopBorderHandler`, while the beam is far
+from the text band. The song length is not shown.
+
+**Fire.** `heat` holds one value (0-63) per cell of the upper half. A fire step
+works on one column. It first writes the seed heat into the cells the bar
+covers: `seedTable` by bar height, so a taller bar burns higher, less a random
+amount, and 0 for a silent bar. It then walks the cells above the bar, from the
+highest one the column's flames have reached (`flameTop`) down to the bar tip.
+Each cell takes the weighted mean of the three cells under it (1:2:1), cooled
+through `coolTable`, and the matching flame char from `flameCharTable` is
+written for the cell and, with `ora`, for its mirror image in the lower half.
+Columns are visited in a scattered order (`fireOrder`), so the fire does not
+sweep across the screen.
+
+**Budget.** Bars are drawn before flames. `RenderBars` skips a column whose
+height did not change and redraws only the tip row when the tip stays in the
+same row. The main loop then runs `FIRE_COLUMNS_MINIMUM` fire steps, and up to
+`FIRE_COLUMNS_PER_FRAME` in the time left before the next frame. A multi-speed
+tune with realtime analysis leaves the least time, so its fire moves slowest;
+shadow and FFT exports reach the cap.
+
+**Charset.** The injected 1x1 font sits in chars 0-95 and is only read by the
+CPU (the screen never shows text). The flame set is 16 densities at
+`FLAME_CHAR`, with the same 16 upside down 16 codes later, so `ora #$10` turns
+a flame char into its mirror. Bar chars follow the RaistlinMirrorBars layout.
+
+`scripts/fire-check.js` runs an export in VICE and measures the borders, both
+bands, the mirror and the flames. See
+[`TESTING.md`](TESTING.md#raster-splits-vice).
+
 ## Rules that bite
 
 - `INC/common.asm` holds the **data-block layout**, a contract with
@@ -146,5 +210,6 @@ emulator; `scripts/piano-lit-count.js` reports how many keys a tune keeps lit.
 ## Raster splits
 
 Nothing in `npm test` sees a VIC-II, so the logo players' raster splits are
-covered by two scripts that export a real `.prg` and run it in VICE. See
+covered by two scripts that export a real `.prg` and run it in VICE, and the
+fire player's open borders by a third. See
 [`TESTING.md`](TESTING.md#raster-splits-vice).

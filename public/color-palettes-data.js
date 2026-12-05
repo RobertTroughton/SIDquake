@@ -150,6 +150,24 @@ function generateLineGradientMirror(halfHeight, fade) {
     return result;
 }
 
+// Generate line gradient colours for the fire visualizer.
+// The fire burns outward from the centre line, so the fade runs the other way
+// to the mirror players: its bright end on the centre rows, its base colour on
+// the outer rows, in equal steps.
+function generateLineGradientFire(halfHeight, fade) {
+    const ramp = normalizeFade(fade);  // bright -> dark
+    const result = new Uint8Array(halfHeight * 2);
+
+    for (let line = 0; line < halfHeight; line++) {
+        const fromCentre = halfHeight - 1 - line;
+        const colour = ramp[Math.min(ramp.length - 1, Math.floor(fromCentre * ramp.length / halfHeight))];
+        result[line] = colour;
+        result[halfHeight * 2 - 1 - line] = colour;
+    }
+
+    return result;
+}
+
 // -----------------------------------------------------------------------------
 // RAINBOW COLUMNS (colorEffectMode 2)
 //
@@ -278,6 +296,7 @@ window.COLOR_PALETTES_DATA = {
     generateWaveColorTable: generateWaveColorTable,
     generateLineGradientWater: generateLineGradientWater,
     generateLineGradientMirror: generateLineGradientMirror,
+    generateLineGradientFire: generateLineGradientFire,
     generateBarColumnColors: generateBarColumnColors,
     COLOR_TABLE_SIZE_WATER: COLOR_TABLE_SIZE_WATER,
     COLOR_TABLE_SIZE_MIRROR: COLOR_TABLE_SIZE_MIRROR,

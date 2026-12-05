@@ -18,6 +18,10 @@
 //   TIMER_FPS                     : frames per second (50 PAL / 60 NTSC); optional,
 //                                   defaults to 50
 //
+// A visualizer that draws the clock somewhere other than screen RAM (sprites)
+// defines TIMER_EXTERNAL_DRAW instead of the screen constants above and supplies
+// TimerPlot: DrawTimer fills timerChars (MM:SS screen codes) and jumps to it.
+//
 // Digits use screen code 48+n and ':' is 58 - the same mapping the web app uses
 // when it encodes song text (see stringToPETSCIIRaw), so the visualizer's own
 // font already carries these glyphs.
@@ -59,6 +63,9 @@ InitTimer:
     sta TimerFrames
     sta TimerSeconds
     sta TimerMinutes
+#if TIMER_EXTERNAL_DRAW
+    jmp DrawTimer
+#else
     //; Colour RAM never changes, so write the 5 columns (both rows) just once.
 #if TIMER_MOVABLE
     lda timerAlone
@@ -81,6 +88,7 @@ InitTimer:
     dex
     bpl !colour-
     jmp DrawTimer
+#endif // !TIMER_EXTERNAL_DRAW
 
 #if SPECTROMETER_BAKED
 // Re-sync the clock to the tune's loop point (the baked stream just wrapped).
@@ -224,6 +232,9 @@ DrawTimer:
     adc #48
     sta timerChars + 4
 
+#if TIMER_EXTERNAL_DRAW
+    jmp TimerPlot
+#else
     //; Plot the 5 digits into both screen buffers. Colour is static (set in
     //; InitTimer). 1x2 font: top glyph = code, bottom = code | TIMER_BOTTOM_OFFSET. The
     //; bottom row is unconditional - KickAss #if runs before .const exists, so
@@ -255,5 +266,6 @@ DrawTimer:
     dex
     bpl !write-
     rts
+#endif // !TIMER_EXTERNAL_DRAW
 
 #endif // !GFX_DONOR

@@ -133,6 +133,21 @@ the command line tool emits.
   enough to fail even multicolour bitmap (whose pixels are 2px wide)
 - Pure enough to run in Node - see `scripts/test-logo-fit.js`
 
+**`sprite-strip.js`** - A logo made of sprites
+- For inputs with `convertType: "sprites"` (the RaistlinMirrorBarsFire logo): a
+  picture `spriteCount` x 24 pixels wide and 21 high becomes that many hires
+  sprites side by side, 64 bytes each, plus one colour byte per sprite
+- The background is the transparent pixels when the picture has any, otherwise
+  its most common colour. Each sprite takes the most common remaining colour in
+  its own 24 pixels; every other non-background pixel in that sprite is drawn
+  in that colour too
+- `prg-builder.js` `convertSpriteStripPNG()` first draws the picked image
+  scaled to fit and centred on a strip-sized canvas, without smoothing, so a
+  picture of another size still exports
+- The input's `memory` list places the two parts: sprite data at offset 0 of
+  the blob, colours after it
+- Pure enough to run in Node - see `scripts/test-sprite-strip.js`
+
 **`logo-fit-modal.js`** - The "Adjust logo" crop tool
 - Shows the placement on a 320x200 canvas with the rows the visualizer never
   displays dimmed; drag / arrow keys / nudge buttons move by whole character

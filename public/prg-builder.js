@@ -846,6 +846,10 @@ class SIDquakePRGExporter {
                     (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png'))) {
                     fileData = await this.convertImagePNG(file, inputConfig);
                 }
+                else if (inputConfig.convertType === 'sprites' &&
+                    (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png'))) {
+                    fileData = await this.convertSpriteStripPNG(file, inputConfig);
+                }
                 else if (inputConfig.convertType === 'petscii' && file.type === 'image/png') {
                     try {
                         if (typeof PETSCIIConverter === 'undefined') {
@@ -910,6 +914,11 @@ class SIDquakePRGExporter {
                         const blob = new Blob([rawFileData], { type: 'image/png' });
                         const pngFile = new File([blob], inputConfig.default.split('/').pop(), { type: 'image/png' });
                         fileData = await this.convertImagePNG(pngFile, inputConfig);
+                    }
+                    else if (inputConfig.convertType === 'sprites' && inputConfig.default.toLowerCase().endsWith('.png') && rawFileData && this.isPNGFile(rawFileData)) {
+                        const blob = new Blob([rawFileData], { type: 'image/png' });
+                        const pngFile = new File([blob], inputConfig.default.split('/').pop(), { type: 'image/png' });
+                        fileData = await this.convertSpriteStripPNG(pngFile, inputConfig);
                     }
                     else if (inputConfig.convertType === 'petscii' && inputConfig.default.toLowerCase().endsWith('.png') && rawFileData && this.isPNGFile(rawFileData)) {
                         try {
@@ -1101,6 +1110,46 @@ class SIDquakePRGExporter {
             this.lastLogoIsBitmap = !!r.isBitmap;
         }
         return CharsetLabCore.buildImageBlob(r);
+    }
+
+    /**
+     * Convert a PNG into a row of hires sprites via sprite-strip.js: the
+     * sprite data, then one colour per sprite. A picture of another size is
+     * scaled to fit the row and centred, with transparency around it.
+     *
+     * inputConfig knobs:
+     *   spriteCount - sprites in the row (default 8, a 192x21 picture)
+     */
+    async convertSpriteStripPNG(file, inputConfig) {
+        if (typeof SpriteStrip === 'undefined') {
+            throw new Error('Sprite converter not loaded. Please refresh the page and try again.');
+        }
+        const count = inputConfig.spriteCount || 8;
+        const width = SpriteStrip.stripWidth(count), height = SpriteStrip.SPRITE_HEIGHT;
+        const imageData = await new Promise((resolve, reject) => {
+            const img = new Image();
+            const url = URL.createObjectURL(file);
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                    const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
+                    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+                    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(img, Math.floor((width - w) / 2), Math.floor((height - h) / 2), w, h);
+                    resolve(ctx.getImageData(0, 0, width, height));
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read the image PNG')); };
+            img.src = url;
+        });
+        return SpriteStrip.convert(imageData.data, width, height, count);
     }
 
     // Compatibility for code outside the exporter that still calls the
@@ -1357,6 +1406,20 @@ class SIDquakePRGExporter {
                             });
                         }
                     }
+                }
+                continue;
+            }
+
+            // Fire players have one colour mode: a colour per char row from the
+            // fade, hottest at the centre line.
+            if (optionConfig.id === 'colorFade' && vizConfig.colorEffectType === 'mirrorfire' && layout.lineGradientColorsAddress) {
+                if (typeof COLOR_PALETTES_DATA !== 'undefined') {
+                    const fade = this.readPaletteInput('colorFade', optionConfig.default || COLOR_PALETTES_DATA.DEFAULT_FADE);
+                    optionComponents.push({
+                        data: COLOR_PALETTES_DATA.generateLineGradientFire(12, fade),
+                        loadAddress: parseInt(layout.lineGradientColorsAddress),
+                        name: `colorEffect_lineColors`
+                    });
                 }
                 continue;
             }

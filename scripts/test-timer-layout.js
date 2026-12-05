@@ -92,6 +92,7 @@ const FAST_FORWARD = [
     { name: 'RaistlinBars', asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', tick: 'UpdateTimer' },
     { name: 'RaistlinBarsWithLogo', asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', tick: 'UpdateTimer' },
     { name: 'RaistlinMirrorBars', asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', tick: 'UpdateTimer' },
+    { name: 'RaistlinMirrorBarsFire', asm: 'SIDPlayers/RaistlinMirrorBarsFire/RaistlinMirrorBarsFire.asm', tick: 'UpdateTimer' },
     { name: 'RaistlinMirrorBarsWithLogo', asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', tick: 'UpdateTimer' }
 ];
 

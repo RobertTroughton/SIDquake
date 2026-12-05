@@ -89,6 +89,28 @@ const VISUALIZERS = [
         config: 'prg/raistlinmirrorbarsfft.json'
     },
     {
+        id: 'RaistlinMirrorBarsFire',
+        name: 'Mirrored bars on fire',
+        sceneName: 'Raistlin Mirror Bars Fire',
+        description: 'Bars growing both ways with flames rising off them, a logo in the top border and the song details in the bottom one.',
+        preview: 'prg/raistlinmirrorbarsfire.png',
+        config: 'prg/raistlinmirrorbarsfire.json'
+    },
+    {
+        id: 'RaistlinMirrorBarsFireShadow',
+        name: 'Raistlin Mirror Bars Fire (Shadow)',
+        description: 'Mirrored bars with flames via the shadow-register method',
+        preview: 'prg/raistlinmirrorbarsfire.png',
+        config: 'prg/raistlinmirrorbarsfireshadow.json'
+    },
+    {
+        id: 'RaistlinMirrorBarsFireFFT',
+        name: 'Raistlin Mirror Bars Fire (Spectrometer)',
+        description: 'Mirrored spectrometer bars with flames',
+        preview: 'prg/raistlinmirrorbarsfire.png',
+        config: 'prg/raistlinmirrorbarsfirefft.json'
+    },
+    {
         id: 'RaistlinMirrorBarsWithLogo',
         name: 'Mirrored bars with a picture',
         sceneName: 'Raistlin Mirror Bars With Logo',
@@ -171,6 +193,7 @@ const VISUALIZERS = [
         'RaistlinBars': { realtime: 'RaistlinBars', shadow: 'RaistlinBarsShadow', fft: 'RaistlinBarsFFT' },
         'RaistlinBarsWithLogo': { realtime: 'RaistlinBarsWithLogo', shadow: 'RaistlinBarsShadowWithLogo', fft: 'RaistlinBarsFFTWithLogo' },
         'RaistlinMirrorBars': { realtime: 'RaistlinMirrorBars', shadow: 'RaistlinMirrorBarsShadow', fft: 'RaistlinMirrorBarsFFT' },
+        'RaistlinMirrorBarsFire': { realtime: 'RaistlinMirrorBarsFire', shadow: 'RaistlinMirrorBarsFireShadow', fft: 'RaistlinMirrorBarsFireFFT' },
         'Piano': { realtime: 'Piano', shadow: 'PianoShadow' },
         'RaistlinMirrorBarsWithLogo': { realtime: 'RaistlinMirrorBarsWithLogo', shadow: 'RaistlinMirrorBarsShadowWithLogo', fft: 'RaistlinMirrorBarsFFTWithLogo' },
     };

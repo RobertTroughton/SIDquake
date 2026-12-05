@@ -113,6 +113,7 @@ class UIController {
             window.loadScript('petscii-converter.js'),
             window.loadScript('petscii-sanitizer.js'),
             window.loadScript('charsetlab-core.js'),
+            window.loadScript('sprite-strip.js'),
             window.loadScript('c64fonts.js'),      // ROM glyphs: lets the logo converter detect PETSCII art
         ]);
         await window.loadScript('prg-builder.js');
@@ -1933,7 +1934,7 @@ class UIController {
             if (opt.type === 'paletteEditor') {
                 const kind = opt.kind === 'columns' ? 'columns'
                     : opt.kind === 'waveform' ? 'waveform' : 'fade';
-                defaults[opt.id] = this._paletteDefaults(kind).map(v => v & 0x0F).join(',');
+                defaults[opt.id] = this._paletteDefaults(kind, opt).map(v => v & 0x0F).join(',');
             } else if (opt.type === 'textarea') {
                 defaults[opt.id] = String(opt.default || '');
             } else if (opt.type === 'range') {
@@ -3007,7 +3008,7 @@ class UIController {
         const D = window.COLOR_PALETTES_DATA || {};
         const kind = config.kind === 'columns' ? 'columns'
             : config.kind === 'waveform' ? 'waveform' : 'fade';
-        const values = this._paletteDefaults(kind);
+        const values = this._paletteDefaults(kind, config);
         const presets = kind === 'fade' ? (D.FADE_PRESETS || []) : [];
 
         // Waveform is a grid (one editable brightness ramp per SID voice
@@ -3079,8 +3080,10 @@ class UIController {
     `;
     }
 
-    // Default swatch values for a palette editor of the given kind.
-    _paletteDefaults(kind) {
+    // Default swatch values for a palette editor of the given kind. A config
+    // can carry its own in `default`.
+    _paletteDefaults(kind, config) {
+        if (config && Array.isArray(config.default)) return config.default.slice();
         const D = window.COLOR_PALETTES_DATA || {};
         if (kind === 'columns') return (D.DEFAULT_COLUMNS || [2, 10, 8, 7, 13, 5, 3, 14, 6, 4]).slice();
         if (kind === 'waveform') return (D.DEFAULT_WAVE_RAMPS
