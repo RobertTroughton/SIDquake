@@ -915,7 +915,7 @@ InitWaterfall:
 	bne !blank-
 	rts
 
-defaultHeatColors: .byte $0b, $0c, $0f
+defaultHeatColors: .byte $06, $04, $0a
 
 //; Scrolls the waterfall one line: erases the line that leaves the top of the
 //; window and draws the new line at the bottom from the bar heights. Called
@@ -1203,15 +1203,14 @@ wfLineKind:					.fill WF_SPRITE_LINES, mod(i, 3) == 2 ? $ff : mod(i, 3)
 wfLineOffset:				.fill WF_SPRITE_LINES, i * 3
 
 //; Heat: a bar's height picks one of three colours, coolest (1) to hottest (3),
-//; or none (0). The value is the sprite's bit pair. A bar is two multicolour
-//; pixels wide and lights one of them on each of a slice's two lines, the
-//; other way round on the second, so the trail is a checkerboard.
+//; or none (0). The value is the sprite's bit pair. A pattern is a bar's two
+//; multicolour pixels on each of a slice's two lines.
 .var heatPatterns = List().add(
 	List().add(0, 0,  0, 0),
-	List().add(1, 0,  0, 1),
-	List().add(2, 0,  0, 2),
-	List().add(3, 0,  0, 3))
-.var heatThresholds = List().add(1, 16, 38)
+	List().add(1, 1,  1, 1),
+	List().add(2, 2,  2, 2),
+	List().add(3, 3,  3, 3))
+.var heatThresholds = List().add(4, 18, 34)
 .function heatLevel(height) {
 	.var level = 0
 	.for (var i = 0; i < heatThresholds.size(); i++) {

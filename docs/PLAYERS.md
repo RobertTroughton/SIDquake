@@ -145,9 +145,8 @@ frame, unchanged, and leaves at the top of its 85-line window (raster lines
   the top row of the ring becomes the bottom one (`wfRingTop`). A frame costs
   one line drawn (`BuildHeatLine`, two multicolour pixels a bar) and one erased
   as it leaves the top.
-- A bar's height picks one of three colours (`heatThresholds`). The bar lights
-  one of its two pixels on each of a slice's two lines, the other one on the
-  second, so the trail is a checkerboard over the background.
+- A bar's height picks one of three colours (`heatThresholds`), drawn solid
+  across the bar's width; a bar below the first threshold leaves nothing.
 - A slice is two lit lines and a blank one, so line 20 of every sprite is
   blank. That gives the hand-over between two rows of sprites two raster lines:
   whichever row's pointer the VIC fetches for that line, it draws nothing.
@@ -173,7 +172,8 @@ frame, unchanged, and leaves at the top of its 85-line window (raster lines
   3 it is the RAM under the I/O registers, where the realtime analysis plays the
   tune's SID writes.
 - The three heat colours are data block `$76`-`$78` (low, middle and high
-  bars), written by the exporter's colour options. They default to three greys.
+  bars), written by the exporter's colour options. They default to blue, purple
+  and light red, all darker than the bars in front.
 
 `scripts/waterfall-check.js` runs an export in VICE a frame at a time and
 checks the scroll and the curtain. See [`TESTING.md`](TESTING.md#raster-splits-vice).

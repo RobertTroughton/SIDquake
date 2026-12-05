@@ -301,21 +301,21 @@
       "id": "heatCoolColor",
       "label": "Waterfall Colour (low)",
       "type": "colorPicker",
-      "default": 11,
+      "default": 6,
       "dataField": "heatCoolColorAddress"
     },
     {
       "id": "heatMidColor",
       "label": "Waterfall Colour (mid)",
       "type": "colorPicker",
-      "default": 12,
+      "default": 4,
       "dataField": "heatMidColorAddress"
     },
     {
       "id": "heatHotColor",
       "label": "Waterfall Colour (high)",
       "type": "colorPicker",
-      "default": 15,
+      "default": 10,
       "dataField": "heatHotColorAddress"
     },
     {
