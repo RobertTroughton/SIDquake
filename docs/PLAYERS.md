@@ -157,6 +157,12 @@ brightest colour only shows as a dither on the centre row. Flames and bar tips
 use background 0, the screen colour. The mode leaves 64 chars: 32 flame chars,
 the bar chars, and nothing above code 52.
 
+Colour RAM is written once per row, except on the centre row. A bar too short
+to fill that row's cell would be a block of c0 on black, so `RenderBars` also
+writes the cell's ink from `centreInk`: c1 under a bar that ends in the cell,
+c0 under one that fills it. A short bar then ends in the colour the taller bars
+beside it blend into, and c0 only ever shows over c1.
+
 **Borders.** `MusicFrameHandler` (raster line 248) clears RSEL so the bottom
 border never starts, and moves the eight sprites to the text band.
 `TopBorderHandler` (line 4) sets RSEL again, moves the sprites to the logo band
@@ -222,7 +228,9 @@ shadow and FFT exports reach the cap.
 upside down 16 codes later, so `ora #$10` turns a flame char into its mirror.
 The bar chars are part of the player, not a selectable bar style: a bar is the
 full width of its column, and its tip char carries flame dither in the pixel
-rows above the bar, so bars and flames read as one shape. The injected 1x1
+rows above the bar, so bars and flames read as one shape. That dither starts
+at `TIP_FLAME_LEVEL` over the bar and loses `TIP_FLAME_FADE` with each pixel
+row, so it has thinned out by the cell's edge. The injected 1x1
 font sits above the 64 chars the screen can show, at `FONT_ADDRESS`, and is
 only read by the CPU.
 

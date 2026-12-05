@@ -192,8 +192,11 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; How much brighter the bottom pixel row of a flame char is than its top one,
 //; in flame levels: the dither carries on from one cell into the next.
 .const FLAME_CELL_GRADIENT				= 3.0
-//; Density of the flames drawn into the empty rows of a bar's tip char.
+//; Density of the flames drawn into the empty rows of a bar's tip char: in
+//; flame levels on the pixel row over the bar, less TIP_FLAME_FADE for every
+//; row further up, so the tip fades out before the cell's edge.
 .const TIP_FLAME_LEVEL					= 13
+.const TIP_FLAME_FADE					= 1.75
 //; The baked FFT data keeps every band that carries signal near full height,
 //; which leaves the flames no room. Its heights go through a curve first:
 //; height * FFT_HEIGHT_SCALE * (height / max) ^ (FFT_HEIGHT_GAMMA - 1).
@@ -328,6 +331,20 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
     .for (var x = 0; x < 8; x++) {
         .var threshold = (flameDither.get(((y & 3) * 4) + (x & 3)) + 0.5) / 16
         .if ((y + 0.5) / 8 > threshold) {
+            .eval bits = bits | (128 >> x)
+        }
+    }
+    .return bits
+}
+
+//; One pixel row of a bar tip's flames, `distance` pixel rows above the bar:
+//; the same dither, thinning out with every row away from the bar.
+.function tipRow(distance, y) {
+    .var bits = 0
+    .var intensity = (TIP_FLAME_LEVEL - ((distance - 1) * TIP_FLAME_FADE)) / 16
+    .for (var x = 0; x < 8; x++) {
+        .var threshold = (flameDither.get(((y & 3) * 4) + (x & 3)) + 0.5) / 16
+        .if (intensity > threshold) {
             .eval bits = bits | (128 >> x)
         }
     }
@@ -1104,6 +1121,8 @@ barCellMapMirror:
 	}
 
 .const BAR_ROW_BYTES = 12
+//; The centre row's two cells also take their ink from centreInk.
+.const CENTRE_INK_BYTES = 9
 
 //; Draw the bars that changed, in both halves. A bar whose tip is still in the
 //; same cell has only that cell redrawn. One whose tip moved to another row is
@@ -1159,8 +1178,11 @@ BarRows:
 		lda barCellMapMirror + (row * (MAX_BAR_HEIGHT + 1)), x
 		sta SCREEN_ADDRESS + ((TOTAL_ROWS - 1 - FIRST_BAR_ROW - row) * 40), y
 	}
+	lda centreInk, x
+	sta $d800 + ((HALF_ROWS - 1) * 40), y
+	sta $d800 + (HALF_ROWS * 40), y
 	jmp !loop-
-	.errorif (* - BarRows) != (TOP_SPECTRUM_HEIGHT * BAR_ROW_BYTES) + 3, "BAR_ROW_BYTES does not match the unrolled bar rows"
+	.errorif (* - BarRows) != (TOP_SPECTRUM_HEIGHT * BAR_ROW_BYTES) + CENTRE_INK_BYTES + 3, "BAR_ROW_BYTES does not match the unrolled bar rows"
 
 //; The same rows, each on its own.
 .const BAR_TIP_ROW_BYTES = BAR_ROW_BYTES + 3
@@ -1170,11 +1192,23 @@ BarTipRows:
 		sta SCREEN_ADDRESS + ((FIRST_BAR_ROW + row) * 40), y
 		lda barCellMapMirror + (row * (MAX_BAR_HEIGHT + 1)), x
 		sta SCREEN_ADDRESS + ((TOTAL_ROWS - 1 - FIRST_BAR_ROW - row) * 40), y
+		.if (row == TOP_SPECTRUM_HEIGHT - 1) {
+			lda centreInk, x
+			sta $d800 + ((HALF_ROWS - 1) * 40), y
+			sta $d800 + (HALF_ROWS * 40), y
+		}
 		jmp !loop-
 	}
-	.errorif (* - BarTipRows) != TOP_SPECTRUM_HEIGHT * BAR_TIP_ROW_BYTES, "BAR_TIP_ROW_BYTES does not match the single bar rows"
+	.errorif (* - BarTipRows) != (TOP_SPECTRUM_HEIGHT * BAR_TIP_ROW_BYTES) + CENTRE_INK_BYTES, "BAR_TIP_ROW_BYTES does not match the single bar rows"
 
 barOldHeight:   .byte $00
+
+//; Ink of the centre row's cells by bar height: the row's own colour under a
+//; bar that fills the cell, the next row's colour under a shorter one, so that
+//; a bar that ends in the centre row ends in the colour the taller bars beside
+//; it blend into. Filled by InitializeColors.
+.const CENTRE_FULL_HEIGHT = 7
+centreInk:      .fill MAX_BAR_HEIGHT + 1, 0
 
 //; Where to enter the rows above, by the height whose tip row to start at.
 .function barTipRow(h) {
@@ -1492,6 +1526,19 @@ InitializeColors:
 	lda fireRowColors + HALF_ROWS + 7
 	sta $d024
 
+	ldx #MAX_BAR_HEIGHT
+!ink:
+	lda fireRowColors + HALF_ROWS
+	cpx #CENTRE_FULL_HEIGHT
+	bcs !full+
+	lda fireRowColors + HALF_ROWS + 1
+!full:
+	sta centreInk, x
+	dex
+	bne !ink-
+	lda fireRowColors + HALF_ROWS
+	sta centreInk
+
 	ldx #NUM_FREQUENCY_BARS - 1
 !loop:
 	.for (var row = 0; row < TOTAL_ROWS; row++) {
@@ -1641,10 +1688,10 @@ frame256Counter:			.byte $00
 //; its last byte is what the VIC shows in the opened borders, so it has to
 //; stay 0.
 	.for (var tip = 0; tip < 7; tip++) {
-		.fill 8, i >= 7 - tip ? $ff : flameRow(TIP_FLAME_LEVEL, i)
+		.fill 8, i >= 7 - tip ? $ff : tipRow(7 - tip - i, i)
 	}
 	.for (var tip = 0; tip < 7; tip++) {
-		.fill 8, i <= tip ? $ff : flameRow(TIP_FLAME_LEVEL, 7 - i)
+		.fill 8, i <= tip ? $ff : tipRow(i - tip, 7 - i)
 	}
 	.fill 8, $ff
 	.fill 8, blendRow(i)
