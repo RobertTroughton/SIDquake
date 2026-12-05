@@ -78,6 +78,9 @@ const VARIANTS = [
     { name: 'RaistlinMirrorBarsWithLogo', asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', defines: [] },
     { name: 'RaistlinMirrorBarsFFTWithLogo', asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', defines: ['SPECTROMETER_BAKED'] },
     { name: 'RaistlinMirrorBarsWithLogoShadow', asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', defines: ['SPECTROMETER_SHADOW'] },
+    { name: 'Waterfall', asm: 'SIDPlayers/Waterfall/Waterfall.asm', defines: [] },
+    { name: 'WaterfallFFT', asm: 'SIDPlayers/Waterfall/Waterfall.asm', defines: ['SPECTROMETER_BAKED'] },
+    { name: 'WaterfallShadow', asm: 'SIDPlayers/Waterfall/Waterfall.asm', defines: ['SPECTROMETER_SHADOW'] },
 ];
 
 const hex = (n, w = 4) => '0x' + n.toString(16).toUpperCase().padStart(w, '0');

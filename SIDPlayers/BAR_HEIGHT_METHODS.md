@@ -235,8 +235,8 @@ Each supporting visualizer compiles up to three code blobs via flags
 `RaistlinBars-code.bin`, `RaistlinBarsShadow-code.bin`, `RaistlinBarsFFT-code.bin`.
 Each variant's config JSON lists its binary + the data-block addresses it needs;
 the registry/UI exposes the choice. All four bar players (RaistlinBars,
-RaistlinBarsWithLogo, RaistlinMirrorBars, RaistlinMirrorBarsWithLogo) ship all
-three methods. ScrapColumns and the non-bar visualizers still ship (a) only.
+RaistlinBarsWithLogo, RaistlinMirrorBars, RaistlinMirrorBarsWithLogo) and
+Waterfall ship all three methods. ScrapColumns and the non-bar visualizers still ship (a) only.
 
 `scripts/build-players.sh` rebuilds every variant; `--check` builds to a temp
 directory and diffs against the committed artifacts instead of overwriting them.

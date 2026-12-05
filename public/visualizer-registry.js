@@ -67,6 +67,28 @@ const VISUALIZERS = [
         config: 'prg/raistlinbarsfftwithlogo.json'
     },
     {
+        id: 'Waterfall',
+        name: 'Waterfall',
+        sceneName: 'Waterfall',
+        description: 'Bars beneath your logo, with the last few seconds of the spectrum rising behind them.',
+        preview: 'prg/waterfall.png',
+        config: 'prg/waterfall.json'
+    },
+    {
+        id: 'WaterfallShadow',
+        name: 'Waterfall (Shadow)',
+        description: 'Bars and a rising spectrum history via the shadow-register method',
+        preview: 'prg/waterfall.png',
+        config: 'prg/waterfallshadow.json'
+    },
+    {
+        id: 'WaterfallFFT',
+        name: 'Waterfall (Spectrometer)',
+        description: 'Bars and a rising spectrum history from baked spectrometer data',
+        preview: 'prg/waterfall.png',
+        config: 'prg/waterfallfft.json'
+    },
+    {
         id: 'RaistlinMirrorBars',
         name: 'Mirrored bars',
         sceneName: 'Raistlin Mirror Bars',
@@ -173,6 +195,7 @@ const VISUALIZERS = [
         'RaistlinMirrorBars': { realtime: 'RaistlinMirrorBars', shadow: 'RaistlinMirrorBarsShadow', fft: 'RaistlinMirrorBarsFFT' },
         'Piano': { realtime: 'Piano', shadow: 'PianoShadow' },
         'RaistlinMirrorBarsWithLogo': { realtime: 'RaistlinMirrorBarsWithLogo', shadow: 'RaistlinMirrorBarsShadowWithLogo', fft: 'RaistlinMirrorBarsFFTWithLogo' },
+        'Waterfall': { realtime: 'Waterfall', shadow: 'WaterfallShadow', fft: 'WaterfallFFT' },
     };
     const byId = Object.fromEntries(VISUALIZERS.map(v => [v.id, v]));
     for (const [group, methods] of Object.entries(GROUPS)) {

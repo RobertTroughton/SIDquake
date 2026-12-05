@@ -375,10 +375,13 @@ class SIDquakePRGExporter {
                 if (gEnd > 0x10000) return false;
                 if (b === 0xC000) {
                     if (gEnd > 0xFFFA) return false;                    // CPU vectors
-                    if (gStart < 0xE000 && gEnd > 0xD000) return false; // $D000-$DFFF I/O
+                    // $D000-$DFFF I/O, unless the image is empty across it.
+                    if (gStart < 0xE000 && gEnd > 0xD000 && !baseLayout.graphicsHoleAt1000) return false;
                 } else if (gEnd > 0xD000) return false;                // gfx can't cross into I/O
                 if (gStart < effectiveSidEnd && effectiveSidStart < gEnd) return false;  // vs the tune
-                for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
+                if (!baseLayout.graphicsHoleAt1000) {
+                    for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
+                }
                 return true;
             };
             const hasBank = [0xC000, 0x8000, 0x4000].some(bankUsable);
@@ -1427,6 +1430,15 @@ class SIDquakePRGExporter {
                             name: 'bgColor_background'
                         });
                     }
+                } else if (optionConfig.dataField && layout[optionConfig.dataField]) {
+                    // Any other colour: one byte at the layout address it names.
+                    const colorData = new Uint8Array(1);
+                    colorData[0] = validColor;
+                    optionComponents.push({
+                        data: colorData,
+                        loadAddress: parseInt(layout[optionConfig.dataField]),
+                        name: optionConfig.id
+                    });
                 }
                 continue;
             }
@@ -2082,7 +2094,12 @@ class SIDquakePRGExporter {
             else if (gEnd > 0xD000) return false;
             if (gStart < sidEnd && sidStart < gEnd) return false;
             // VIC char-ROM shadow at $1000-$1FFF / $9000-$9FFF - no VIC graphics there.
-            for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
+            // An image that spans the whole bank declares graphicsHoleAt1000: it
+            // keeps nothing at bank offset $1000-$1FFF, so in bank 2 the shadow
+            // falls in the hole (as the I/O window does in bank 3).
+            if (!baseLayout.graphicsHoleAt1000) {
+                for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
+            }
             // A range the user reserved is out, the same as the tune's own bytes.
             for (const r of reservedRanges) if (gStart < r.end && r.start < gEnd) return false;
             return true;

@@ -61,6 +61,9 @@ call :reloc "RaistlinMirrorBarsShadow"         scripts\gen-reloc-codeonly.js .\S
 call :reloc "RaistlinMirrorBarsWithLogo"       scripts\gen-reloc-codeonly.js .\SIDPlayers\RaistlinMirrorBarsWithLogo\RaistlinMirrorBarsWithLogo.asm public\prg\raistlinmirrorbarswithlogo.codereloc.json --codebin public\prg\RaistlinMirrorBarsWithLogo-code.bin
 call :reloc "RaistlinMirrorBarsFFTWithLogo"    scripts\gen-reloc-codeonly.js .\SIDPlayers\RaistlinMirrorBarsWithLogo\RaistlinMirrorBarsWithLogo.asm public\prg\raistlinmirrorbarsfftwithlogo.codereloc.json --codebin public\prg\RaistlinMirrorBarsFFTWithLogo-code.bin -define SPECTROMETER_BAKED
 call :reloc "RaistlinMirrorBarsWithLogoShadow" scripts\gen-reloc-codeonly.js .\SIDPlayers\RaistlinMirrorBarsWithLogo\RaistlinMirrorBarsWithLogo.asm public\prg\raistlinmirrorbarswithlogoshadow.codereloc.json --codebin public\prg\RaistlinMirrorBarsWithLogoShadow-code.bin -define SPECTROMETER_SHADOW
+call :reloc "Waterfall"                        scripts\gen-reloc-codeonly.js .\SIDPlayers\Waterfall\Waterfall.asm public\prg\waterfall.codereloc.json --codebin public\prg\Waterfall-code.bin
+call :reloc "WaterfallFFT"                     scripts\gen-reloc-codeonly.js .\SIDPlayers\Waterfall\Waterfall.asm public\prg\waterfallfft.codereloc.json --codebin public\prg\WaterfallFFT-code.bin -define SPECTROMETER_BAKED
+call :reloc "WaterfallShadow"                  scripts\gen-reloc-codeonly.js .\SIDPlayers\Waterfall\Waterfall.asm public\prg\waterfallshadow.codereloc.json --codebin public\prg\WaterfallShadow-code.bin -define SPECTROMETER_SHADOW
 call :reloc "ScrapColumns"                     scripts\gen-reloc-table.js .\SIDPlayers\ScrapColumns\ScrapColumns.asm 4000 public\prg\scrapcolumns.reloc.json
 call :reloc "SimpleRaster"                     scripts\gen-reloc-table.js .\SIDPlayers\SimpleRaster\SimpleRaster.asm 4000 public\prg\simpleraster.reloc.json
 

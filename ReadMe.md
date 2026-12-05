@@ -20,7 +20,7 @@ No plugins, no installs — runs entirely in your browser.
 
 ## Visualizers
 
-SIDquake ships 10 visualizer templates that can be linked with any SID tune to create a standalone C64 executable. Each preview below is the same image the app shows in its visualizer picker.
+SIDquake ships visualizer templates that can be linked with any SID tune to create a standalone C64 executable. Each preview below is the same image the app shows in its visualizer picker.
 
 <table>
 <tr>
@@ -38,6 +38,10 @@ SIDquake ships 10 visualizer templates that can be linked with any SID tune to c
 <tr>
 <td><img src="public/prg/musicalblobs.png" alt="Musical Blobs" width="384"/><br/><b>Musical Blobs</b><br/>Per-channel spectrum painted as 80 vertical colour strips into a bitmap, below a character-set logo</td>
 <td><img src="public/prg/scrapcolumns.png" alt="Scrap Columns" width="384"/><br/><b>Scrap Columns</b><br/>3D column spectrum visualizer by Scrap</td>
+</tr>
+<tr>
+<td><img src="public/prg/waterfall.png" alt="Waterfall" width="384"/><br/><b>Waterfall</b><br/>Spectrum bars below a logo, in front of a sprite spectrogram that scrolls up behind them</td>
+<td></td>
 </tr>
 <tr>
 <td><img src="public/prg/simplebitmap.png" alt="Simple Bitmap" width="384"/><br/><b>Simple Bitmap</b><br/>Full-screen bitmap, with an optional scroller</td>

@@ -1,0 +1,341 @@
+{
+  "name": "Waterfall (Shadow)",
+  "version": "1.0",
+  "maxCallsPerFrame": 1,
+  "needsSaveRestore": false,
+  "barStyleType": "water",
+  "colorPaletteType": "waterlogo",
+  "colorEffectType": "waterlogo",
+  "fontType": "1x2",
+  "layouts": {
+    "bank4000": {
+      "baseAddress": "0x4000",
+      "size": "0x3FF0",
+      "dataAddress": "0x4000",
+      "sysAddress": "0x4100",
+      "binaryDataStart": "0x4000",
+      "binaryDataEnd": "0x7FEF",
+      "borderColor": "0x400D",
+      "backgroundColor": "0x400E",
+      "barCharsAddress": "0x7F00",
+      "charsetAddress": "0x7800",
+      "charsetSize": "0x700",
+      "colorTableAddress": "0x4103",
+      "graphicsBase": "0x4200",
+      "graphicsHoleAt1000": true,
+      "relocSplit": "0x6000",
+      "colorEffectModeAddress": "0x4060",
+      "lineGradientColorsAddress": "0x4061",
+      "songNameColorAddress": "0x406C",
+      "spectrometerBgColorAddress": "0x406D",
+      "heatCoolColorAddress": "0x4076",
+      "heatMidColorAddress": "0x4077",
+      "heatHotColorAddress": "0x4078",
+      "saveRestoreLocation": "before",
+      "saveRestoreEndAddress": "0x4000",
+      "saveRestoreMaxSize": "0x3800",
+      "graphicsSegments": [
+        {
+          "name": "Graphics: waterfall sprites (drawn at runtime)",
+          "off": "0x0000",
+          "len": "0x0600"
+        },
+        {
+          "name": "Graphics: screen RAM B0 + waterfall sprites (drawn at runtime)",
+          "off": "0x0600",
+          "len": "0x0400"
+        },
+        {
+          "name": "Graphics: screen RAM B1 + waterfall sprites (drawn at runtime)",
+          "off": "0x0A00",
+          "len": "0x0400"
+        },
+        {
+          "name": "Graphics: sprites (curtain)",
+          "off": "0x2BC0",
+          "len": "0x0040"
+        },
+        {
+          "name": "Graphics: screen RAM A0 + sprite pointers",
+          "off": "0x2E00",
+          "len": "0x0400"
+        },
+        {
+          "name": "Graphics: screen RAM A1",
+          "off": "0x3200",
+          "len": "0x0400"
+        },
+        {
+          "name": "Graphics: charset",
+          "off": "0x3600",
+          "len": "0x0700"
+        },
+        {
+          "name": "Graphics: bar chars",
+          "off": "0x3D00",
+          "len": "0x00F0"
+        }
+      ],
+      "barGradientColorsAddress": "0x4080",
+      "bakedLoopFrameRemAddress": "0x404F",
+      "bakedLoopMinAddress": "0x405B",
+      "bakedLoopSecAddress": "0x405C",
+      "bakedLenMinAddress": "0x405D",
+      "bakedLenSecAddress": "0x405E",
+      "bakedHasLengthAddress": "0x405F",
+      "bakedLoopEndMinAddress": "0x404C",
+      "bakedLoopEndSecAddress": "0x404D",
+      "bakedLoopEndFrameRemAddress": "0x404E"
+    }
+  },
+  "inputs": [
+    {
+      "id": "bitmap-input",
+      "label": "Logo",
+      "type": "file",
+      "accept": ".png",
+      "required": false,
+      "default": "PNG/Logos/0-default.png",
+      "description": "320x200 or 384x272 PNG; artwork sits in the top 10 char rows (80px); the 11th is left clear of the split below the logo. Charset-friendly images export as a charset (smaller); anything else falls back to bitmap.",
+      "galleryFiles": [
+        "prg/galleries/logos.json"
+      ],
+      "gallery": [
+        {
+          "name": "Maniacs (by Peter van Triel)",
+          "file": "PNG/Logos/petervantriel-maniacs.png"
+        }
+      ],
+      "memory": {
+        "bank4000": [
+          {
+            "name": "bitmap",
+            "sourceOffset": "0x0002",
+            "targetAddress": "0x6000",
+            "size": "0xDC0"
+          },
+          {
+            "name": "screen",
+            "sourceOffset": "0x1F42",
+            "targetAddress": "0x7000",
+            "size": "0x01B8"
+          },
+          {
+            "name": "color",
+            "sourceOffset": "0x232A",
+            "targetAddress": "0x7400",
+            "size": "0x01B8"
+          },
+          {
+            "name": "background",
+            "sourceOffset": "0x2712",
+            "targetAddress": "0x400E",
+            "size": "0x0001"
+          },
+          {
+            "name": "bitmapMode",
+            "sourceOffset": "0x2713",
+            "targetAddress": "0x4070",
+            "size": "0x0001"
+          },
+          {
+            "name": "d022",
+            "sourceOffset": "0x2714",
+            "targetAddress": "0x4071",
+            "size": "0x0001"
+          },
+          {
+            "name": "d023",
+            "sourceOffset": "0x2715",
+            "targetAddress": "0x4072",
+            "size": "0x0001"
+          },
+          {
+            "name": "d024",
+            "sourceOffset": "0x2716",
+            "targetAddress": "0x4073",
+            "size": "0x0001"
+          }
+        ]
+      },
+      "convertType": "logo",
+      "charsetModes": [
+        "hires",
+        "mixed",
+        "ecm",
+        "bitmap"
+      ],
+      "charsetRows": 11,
+      "artRows": 10,
+      "charsetMaxChars": 256
+    }
+  ],
+  "options": [
+    {
+      "id": "font",
+      "label": "Font",
+      "type": "fontSelector",
+      "default": 0
+    },
+    {
+      "id": "barStyle",
+      "label": "Bar Style",
+      "type": "imageGrid",
+      "default": 0,
+      "values": [
+        {
+          "value": 0,
+          "label": "Curved - Rounded with highlights",
+          "shortLabel": "curved"
+        },
+        {
+          "value": 1,
+          "label": "Box - Full solid bars",
+          "shortLabel": "box"
+        },
+        {
+          "value": 2,
+          "label": "Thin Box - Narrow 4-pixel bars",
+          "shortLabel": "thin box"
+        },
+        {
+          "value": 3,
+          "label": "Outline - Hollow bars",
+          "shortLabel": "outline"
+        },
+        {
+          "value": 4,
+          "label": "Doubles - Blocky pixel bars",
+          "shortLabel": "doubles"
+        },
+        {
+          "value": 5,
+          "label": "Shine - Rounded without highlights",
+          "shortLabel": "shine"
+        },
+        {
+          "value": 6,
+          "label": "Pointed - Pointed top",
+          "shortLabel": "pointed"
+        },
+        {
+          "value": 7,
+          "label": "Dashed - Solid with scanlines",
+          "shortLabel": "dashed"
+        }
+      ]
+    },
+    {
+      "id": "colorEffect",
+      "label": "Colour Effect",
+      "type": "imageGrid",
+      "default": 3,
+      "values": [
+        {
+          "value": 3,
+          "label": "Voice Waveform",
+          "shortLabel": "Waveform",
+          "image": "PNG/Effects/effect-waveform.png"
+        },
+        {
+          "value": 0,
+          "label": "Dynamic Pulse",
+          "shortLabel": "Dynamic Pulse",
+          "image": "PNG/Effects/effect-height.png"
+        },
+        {
+          "value": 1,
+          "label": "Fixed Gradient",
+          "shortLabel": "Fixed Gradient",
+          "image": "PNG/Effects/effect-gradient.png"
+        },
+        {
+          "value": 2,
+          "label": "Rainbow Columns",
+          "shortLabel": "Columns",
+          "image": "PNG/Effects/effect-columns.png"
+        }
+      ]
+    },
+    {
+      "id": "colorFade",
+      "label": "Colour Fade",
+      "type": "paletteEditor",
+      "kind": "fade",
+      "showWhen": {
+        "colorEffect": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "barColumns",
+      "label": "Column Colours",
+      "type": "paletteEditor",
+      "kind": "columns",
+      "showWhen": {
+        "colorEffect": [
+          2
+        ]
+      }
+    },
+    {
+      "id": "waveColors",
+      "label": "Waveform Colours",
+      "type": "paletteEditor",
+      "kind": "waveform",
+      "showWhen": {
+        "colorEffect": [
+          3
+        ]
+      }
+    },
+    {
+      "id": "songNameColor",
+      "label": "Song Name Colour",
+      "type": "colorPicker",
+      "default": 1
+    },
+    {
+      "id": "heatCoolColor",
+      "label": "Waterfall Colour (old)",
+      "type": "colorPicker",
+      "default": 6,
+      "dataField": "heatCoolColorAddress"
+    },
+    {
+      "id": "heatMidColor",
+      "label": "Waterfall Colour (mid)",
+      "type": "colorPicker",
+      "default": 4,
+      "dataField": "heatMidColorAddress"
+    },
+    {
+      "id": "heatHotColor",
+      "label": "Waterfall Colour (new)",
+      "type": "colorPicker",
+      "default": 10,
+      "dataField": "heatHotColorAddress"
+    },
+    {
+      "id": "bgColor",
+      "label": "Screen Colour",
+      "type": "colorPicker",
+      "default": 0
+    },
+    {
+      "id": "borderColor",
+      "label": "Border Colour",
+      "type": "colorPicker",
+      "default": 0
+    }
+  ],
+  "spectrometerShadow": true,
+  "relocatable": true,
+  "gfxManifest": "prg/waterfall.gfx.json",
+  "relocBaseLayout": "bank4000",
+  "relocCodeBase": "prg/WaterfallShadow-code.bin",
+  "relocCodeTable": "prg/waterfallshadow.codereloc.json",
+  "maxSIDChips": 4
+}

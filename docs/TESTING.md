@@ -103,6 +103,14 @@ Both take `--method` (which bar data to export with) and share
 `scripts/make-test-logo.js`: a shipped gallery logo's artwork stops short of the
 band and hides anything that goes wrong at its bottom edge.
 
+- `scripts/waterfall-check.js` after touching the Waterfall player's raster
+  IRQs or its scroll: exports with the default logo, stops VICE on the frame
+  IRQ of consecutive frames and takes a screenshot at each. Above the bars each
+  frame must be the last one moved up a raster line, and the line between the
+  logo and the song name must be empty. Takes `--method`, `--sid`, `--frames`.
+  Exit screenshots from separate warp runs cannot be compared this way: warp
+  skips frames when drawing.
+
 ## Slow checks to run by hand
 
 - `scripts/vice-play-rate.js <export.prg> --play=XXXX [--skip=N] [--calls=500]`

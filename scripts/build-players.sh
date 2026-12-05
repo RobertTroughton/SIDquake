@@ -78,6 +78,9 @@ reloc RaistlinMirrorBarsShadow         $CO SIDPlayers/RaistlinMirrorBars/Raistli
 reloc RaistlinMirrorBarsWithLogo       $CO SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm $OUT/raistlinmirrorbarswithlogo.codereloc.json     --codebin $OUT/RaistlinMirrorBarsWithLogo-code.bin
 reloc RaistlinMirrorBarsFFTWithLogo    $CO SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm $OUT/raistlinmirrorbarsfftwithlogo.codereloc.json  --codebin $OUT/RaistlinMirrorBarsFFTWithLogo-code.bin    -define SPECTROMETER_BAKED
 reloc RaistlinMirrorBarsWithLogoShadow $CO SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm $OUT/raistlinmirrorbarswithlogoshadow.codereloc.json --codebin $OUT/RaistlinMirrorBarsWithLogoShadow-code.bin -define SPECTROMETER_SHADOW
+reloc Waterfall                        $CO SIDPlayers/Waterfall/Waterfall.asm                                 $OUT/waterfall.codereloc.json                        --codebin $OUT/Waterfall-code.bin
+reloc WaterfallFFT                     $CO SIDPlayers/Waterfall/Waterfall.asm                                 $OUT/waterfallfft.codereloc.json                     --codebin $OUT/WaterfallFFT-code.bin                     -define SPECTROMETER_BAKED
+reloc WaterfallShadow                  $CO SIDPlayers/Waterfall/Waterfall.asm                                 $OUT/waterfallshadow.codereloc.json                  --codebin $OUT/WaterfallShadow-code.bin                  -define SPECTROMETER_SHADOW
 reloc ScrapColumns                     scripts/gen-reloc-table.js SIDPlayers/ScrapColumns/ScrapColumns.asm 4000 $OUT/scrapcolumns.reloc.json
 reloc SimpleRaster                     scripts/gen-reloc-table.js SIDPlayers/SimpleRaster/SimpleRaster.asm  4000 $OUT/simpleraster.reloc.json
 

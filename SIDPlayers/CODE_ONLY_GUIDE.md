@@ -120,6 +120,15 @@ Two markers in the `bank4000` layout let the exporter split correctly:
   address (e.g. `0x6000`) so the bitmap + logo inputs classify as graphics, not
   code. Defaults to `graphicsBase`.
 
+- **`graphicsHoleAt1000`** — set to `true` when the graphics image keeps nothing
+  at bank offset `$1000`-`$1FFF`. An image that starts below that offset
+  otherwise cannot go in bank 2 (the VIC reads the character ROM at
+  `$9000`-`$9FFF`) or bank 3 (the I/O registers at `$D000`-`$DFFF`); with the
+  flag both are allowed, and the export still checks that the bytes under the
+  I/O registers are zero. Waterfall is the one player that uses it. Config
+  addresses below `relocSplit` are still code, so its `relocSplit` stays at the
+  bitmap although the graphics blob starts lower.
+
 Presence of `relocCodeBase` is what switches the exporter onto the code-only path
 (`planRelocationCodeOnly`); without it, it uses the classic full-`.bin` split.
 Untouched players are byte-for-byte unaffected.

@@ -130,6 +130,53 @@ pitches: tunes pitch their noise anywhere from `$05` to `$FF`.
 `scripts/test-piano.js` (in `npm test`) runs these routines in the 6510
 emulator; `scripts/piano-lit-count.js` reports how many keys a tune keeps lit.
 
+## Waterfall
+
+`SIDPlayers/Waterfall/Waterfall.asm`: the RaistlinBarsWithLogo logo split, song
+name and clock, then the bars (eight character rows, the water bar style) with a
+spectrogram rising behind them. Each frame the bar heights are drawn as the
+newest line at the foot of the picture; the picture moves up a raster line a
+frame, cools from the newest colour to the oldest, thins out and leaves at the
+top of its 85-line window (raster lines 166-250). It ships the three bar-data
+builds.
+
+- The picture is a ring of five rows of seven x-expanded multicolour sprites
+  (48 pixels each, behind the characters). It is never moved in memory: the rows
+  are displayed a line higher each frame (`wfPhase`, 0-20), and every 21 frames
+  the top row of the ring becomes the bottom one (`wfRingTop`). A frame costs
+  one line drawn (`BuildHeatLine`, two multicolour pixels a bar), one erased as
+  it leaves the top, and three passed through a 256-byte table: two that make
+  each pixel one colour cooler and one that drops every other pixel.
+- A slice is two lit lines and a blank one, so line 20 of every sprite is
+  blank. That gives the hand-over between two rows of sprites two raster lines:
+  whichever row's pointer the VIC fetches for that line, it draws nothing.
+- All seven pointers change with one `$d018` write. The bars are drawn into two
+  screens at once (A and B, the same characters), each row of sprites takes its
+  pointers from the screen the row above is not using, and the row's IRQ swaps
+  screens. With the bars' own double buffering that makes four screens: A0/A1
+  and B0/B1.
+- `AdvanceWaterfall` runs in `MusicFrameHandler` itself, on line 251 before
+  the music call, not in `FrameCall`. The row IRQs of one frame must all read
+  the same `wfPhase` and `wfRingTop` (two different ones lose a whole row of
+  sprites for that frame), and `FrameCall` can still be running at the next
+  split; on a tune whose frame work overruns the frame the scroll would also
+  hold for a frame and then jump two lines.
+- `MusicFrameHandler` writes the curtain's pointers into both A screens: the
+  split's `$d018` puts the frame's A screen on show while the curtain's two
+  blocked lines are still being drawn.
+- VIC bank: the logo bitmap, A screens and charset fill the upper 8K as in
+  RaistlinBarsWithLogo. The ring is at +`$0200`-`$07FF` and in the first 448
+  bytes of the B screens (+`$0800`, +`$0C00`), which are only shown from text
+  row 14 down. +`$1000`-`$1FFF` is empty, so the image fits banks 1, 2 and 3
+  (`graphicsHoleAt1000`, see `CODE_ONLY_GUIDE.md`). It must stay empty: in bank
+  3 it is the RAM under the I/O registers, where the realtime analysis plays the
+  tune's SID writes.
+- The three heat colours are data block `$76`-`$78` (oldest, middle, newest),
+  written by the exporter's colour options.
+
+`scripts/waterfall-check.js` runs an export in VICE a frame at a time and
+checks the scroll and the curtain. See [`TESTING.md`](TESTING.md#raster-splits-vice).
+
 ## Rules that bite
 
 - `INC/common.asm` holds the **data-block layout**, a contract with

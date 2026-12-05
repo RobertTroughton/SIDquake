@@ -24,4 +24,6 @@ structure and `SIDPlayers/BAR_HEIGHT_METHODS.md` for bar data.
 - After touching a logo player's raster split: `scripts/seam-check.js` and
   `scripts/seam-latency.js` in VICE, with a logo from `scripts/make-test-logo.js`
   (see `docs/TESTING.md`).
+- After touching the Waterfall player's raster IRQs or scroll:
+  `scripts/waterfall-check.js` in VICE.
 - PAL only; `SetupStableRaster` writes the PAL `$DC06` latch unconditionally.
