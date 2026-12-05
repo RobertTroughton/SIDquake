@@ -6,14 +6,13 @@
 //; Memory Map
 
 //; On Load
-//; VICBANK + $2800-$29FF : Logo sprites (8 x 64 bytes, a 192x21 picture)
 //; VICBANK + $3800-$38FF : Flame chars
 //; VICBANK + $3900-$39FF : Bar chars
 //; VICBANK + $3A00-$3CFF : Text font (1x1, read by the CPU only)
 
 //; Real-time
-//; VICBANK + $2800-$29FF : Logo sprites
-//; VICBANK + $2A00-$2BFF : Text sprites (artist, clock)
+//; VICBANK + $2800-$29FF : Name sprites (artist)
+//; VICBANK + $2A00-$2BFF : Clock sprites
 //; VICBANK + $2C00-$2DFF : Title sprites (song name)
 //; VICBANK + $3000-$33FF : Screen
 //; VICBANK + $3800-$3CFF : CharSet
@@ -90,8 +89,6 @@ bakedLastKfFrames:
 fireRowColors:                          // $80-$97: colour of each char row, top to bottom (injected at export)
     .fill HALF_ROWS, List().add($09, $09, $09, $09, $02, $08, $08, $08, $0a, $0a, $07, $01).get(i)
     .fill HALF_ROWS, List().add($01, $07, $0a, $0a, $08, $08, $08, $02, $09, $09, $09, $09).get(i)
-logoSpriteColors:                       // $98-$9F: colour of each logo sprite, left to right (injected at export)
-    .fill 8, $01
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
 
 * = CODE_ADDRESS "Main Code"
@@ -126,8 +123,8 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 
 .const SCREEN_ADDRESS					= VIC_BANK_ADDRESS + (SCREEN_BANK * $400)
 .const CHARSET_ADDRESS					= VIC_BANK_ADDRESS + (CHARSET_BANK * $800)
-.const LOGO_SPRITES_ADDRESS				= VIC_BANK_ADDRESS + $2800
-.const TEXT_SPRITES_ADDRESS				= VIC_BANK_ADDRESS + $2A00
+.const NAME_SPRITES_ADDRESS				= VIC_BANK_ADDRESS + $2800
+.const CLOCK_SPRITES_ADDRESS			= VIC_BANK_ADDRESS + $2A00
 .const TITLE_SPRITES_ADDRESS			= VIC_BANK_ADDRESS + $2C00
 //; The screen is in extended colour mode and can only show chars 0-63, so the
 //; text font sits above them. It is read by the CPU, never shown.
@@ -209,21 +206,24 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 .const LIVE_SPREAD						= 0.8
 .const LIVE_HEIGHT_SCALE				= 0.75
 
-//; The two border bands: 8 unexpanded sprites side by side, centred, one row
-//; above the screen (the logo) and one below it (the text).
+//; The two border bands: 8 unexpanded sprites side by side, one row above the
+//; screen (the artist) and one below it (the clock). Each holds one line of a
+//; 1x1 font on the sprites' first 8 rows, 24 columns, the same distance from
+//; the fire. A line is centred to the half column: with an odd number of
+//; columns to spare it starts half a column early in the sprites and the band
+//; stands BAND_HALF_COLUMN further right.
 .const BAND_SPRITES						= 8
 .const BAND_X							= 88
-.const LOGO_SPRITE_Y					= 29
-.const TEXT_SPRITE_Y					= 254
-.const LOGO_SPRITE_PTR					= (LOGO_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
-.const TEXT_SPRITE_PTR					= (TEXT_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
+.const BAND_HALF_COLUMN					= 4
+.const NAME_SPRITE_Y					= 38
+.const CLOCK_SPRITE_Y					= 254
+.const NAME_SPRITE_PTR					= (NAME_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
+.const CLOCK_SPRITE_PTR					= (CLOCK_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
 
-//; Text band: 24 columns of a 1x1 font. The artist on sprite rows 0-7, and
-//; the clock at the right of rows 13-20.
 .const TEXT_COLS						= BAND_SPRITES * 3
-.const TEXT_LINE2_ROW					= 13
 .const TIMER_COLS						= 5
-.const TIMER_COL						= TEXT_COLS - TIMER_COLS
+.const TIMER_COL						= floor((TEXT_COLS - TIMER_COLS) / 2)
+.const CLOCK_X							= BAND_X + (mod(TEXT_COLS - TIMER_COLS, 2) * BAND_HALF_COLUMN)
 //; The artist field's last 4 bytes ($4C-$4F) hold the baked loop-end time.
 .const ARTIST_FIELD_LENGTH				= 28
 
@@ -277,9 +277,9 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; compares (lines 247 and 251). The remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).
 .const MUSIC_SYNC_LINE = 248
-//; Top of the frame: back to 25 rows, and the sprites become the logo.
+//; Top of the frame: back to 25 rows, and the sprites become the artist.
 .const TOP_BORDER_LINE = 4
-//; Between the logo and the song name: the sprites become the title band.
+//; Between the artist and the song name: the sprites become the title band.
 .const TITLE_BAND_LINE = 100
 
 .import source "../INC/common.asm"
@@ -400,9 +400,9 @@ Initialize:
 	jsr InitializeVIC
 	jsr ClearScreen
 	jsr InitializeColors
-	jsr DrawTextSprites
+	jsr DrawNameSprites
 	jsr DrawTitleSprites
-	jsr SetLogoSprites
+	jsr SetNameSprites
 	jsr InitTimer
 	jsr DrawTimerSprites
 
@@ -541,20 +541,20 @@ InitializeVIC:
 //; =============================================================================
 //; INTERRUPT HANDLERS (see INC/multicallirq.asm for the shared scheduler)
 //; Three raster events per frame: the frame call at MUSIC_SYNC_LINE, which
-//; opens the bottom border and turns the sprites into the text band, the event
-//; at TOP_BORDER_LINE, which turns them into the logo, and the one at
+//; opens the bottom border and turns the sprites into the clock, the event
+//; at TOP_BORDER_LINE, which turns them into the artist, and the one at
 //; TITLE_BAND_LINE, which turns them into the song name. All are "urgent": they
 //; may interrupt a music call, flip the VIC registers and return.
 //; =============================================================================
 
 //; Music call 0, raster-driven once per frame: open the border and bring the
-//; text sprites down (urgent VIC writes), then hand over to the shared
+//; clock sprites down (urgent VIC writes), then hand over to the shared
 //; scheduler.
 MusicFrameHandler:
 	lda #D011_OPEN_BORDER
 	sta $d011
 
-	jsr SetTextSprites
+	jsr SetClockSprites
 
 	SetNextRasterEvent(TOP_BORDER_LINE, TopBorderHandler)
 	jmp MusicFrameCall
@@ -564,9 +564,9 @@ TopBorderHandler:
 	lda #D011_VALUE
 	sta $d011
 
-	jsr SetLogoSprites
+	jsr SetNameSprites
 
-	//; The text sprites were last shown some thirty lines ago and are not due
+	//; The clock sprites were last shown some thirty lines ago and are not due
 	//; again until the bottom border: the one time the clock can be redrawn in
 	//; them without the beam catching it half done.
 	lda timerDirty
@@ -631,25 +631,32 @@ FrameCall:
 
 //; =============================================================================
 //; SPRITE BANDS
-//; Three handlers move the 8 sprites down the frame: logo in the top border,
-//; song name over the fire, text in the bottom border. Each gives them the
-//; band's position, data and colours. The two border bands share their X
-//; positions and size, so only SetTitleSprites and SetTextSprites write those.
+//; Three handlers move the 8 sprites down the frame: artist in the top border,
+//; song name over the fire, clock in the bottom border. Each gives them the
+//; band's position, data and colour. The two border bands have the same size
+//; and the same X MSBs, so only SetTitleSprites and SetClockSprites write
+//; those.
 //; =============================================================================
 
-SetLogoSprites:
-	ldy #LOGO_SPRITE_Y
+//; X of each sprite in the artist band. DrawNameSprites moves them half a
+//; column right for a name with an odd number of columns to spare.
+nameX:          .fill BAND_SPRITES, <(BAND_X + (i * 24))
+
+SetNameSprites:
+	ldy #NAME_SPRITE_Y
+	ldx textColor
 	.for (var i = 0; i < BAND_SPRITES; i++) {
 		sty $d001 + (i * 2)
-		lda logoSpriteColors + i
-		sta $d027 + i
-		lda #LOGO_SPRITE_PTR + i
+		stx $d027 + i
+		lda nameX + i
+		sta $d000 + (i * 2)
+		lda #NAME_SPRITE_PTR + i
 		sta SCREEN_ADDRESS + $3f8 + i
 	}
 	rts
 
-//; Sprite 7 is not part of the title: it keeps the logo's Y, which the beam
-//; has passed.
+//; Sprite 7 is not part of the title: it keeps the artist band's Y, which the
+//; beam has passed.
 SetTitleSprites:
 	ldy #TITLE_SPRITE_Y
 	ldx titleColor
@@ -674,20 +681,25 @@ SetTitleSprites:
 	sta $d01d
 	rts
 
-SetTextSprites:
-	ldy #TEXT_SPRITE_Y
+SetClockSprites:
+	ldy #CLOCK_SPRITE_Y
 	ldx textColor
 	.for (var i = 0; i < BAND_SPRITES; i++) {
 		sty $d001 + (i * 2)
 		stx $d027 + i
-		lda #TEXT_SPRITE_PTR + i
+		lda #<(CLOCK_X + (i * 24))
+		sta $d000 + (i * 2)
+		lda #CLOCK_SPRITE_PTR + i
 		sta SCREEN_ADDRESS + $3f8 + i
 	}
-	.for (var i = 0; i < TITLE_SPRITES; i++) {
-		lda #<(BAND_X + (i * 24))
-		sta $d000 + (i * 2)
+	.var bandMsb = 0
+	.for (var i = 0; i < BAND_SPRITES; i++) {
+		.if (BAND_X + (i * 24) > 255) {
+			.eval bandMsb = bandMsb | (1 << i)
+		}
 	}
-	lda #$80
+	.errorif BAND_X + ((BAND_SPRITES - 2) * 24) + BAND_HALF_COLUMN > 255, "half a column moves a band sprite across X = 256"
+	lda #bandMsb
 	sta $d010
 	lda #$00
 	sta $d017
@@ -695,26 +707,30 @@ SetTextSprites:
 	rts
 
 //; =============================================================================
-//; TEXT BAND
+//; BORDER BANDS
 //; =============================================================================
 
-//; Address of each text column's byte in the first sprite row.
-textColumnLo:   .fill TEXT_COLS, <(TEXT_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
-textColumnHi:   .fill TEXT_COLS, >(TEXT_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
+//; Address of each text column's byte in the first row of the name sprites.
+textColumnLo:   .fill TEXT_COLS, <(NAME_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
+textColumnHi:   .fill TEXT_COLS, >(NAME_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
 
 textBuffer:     .fill TEXT_COLS, $20
+artistFrom:     .byte $00
+artistCount:    .byte $00
 
-//; The artist on the top line, from the left. The clock has the bottom line.
-DrawTextSprites:
+//; Clear both bands and draw the artist into the name sprites.
+DrawNameSprites:
 	lda #$00
 	tax
 !clear:
-	sta TEXT_SPRITES_ADDRESS, x
-	sta TEXT_SPRITES_ADDRESS + $100, x
+	sta NAME_SPRITES_ADDRESS, x
+	sta NAME_SPRITES_ADDRESS + $100, x
+	sta CLOCK_SPRITES_ADDRESS, x
+	sta CLOCK_SPRITES_ADDRESS + $100, x
 	inx
 	bne !clear-
 
-	jsr AlignTextLeft
+	jsr CentreArtist
 	lda #$00
 	//; falls through
 
@@ -731,9 +747,10 @@ DrawTextLine:
 	rts
 
 //; The exporter centres the artist in its field. Copy it into textBuffer from
-//; its first character on, TEXT_COLS at most, and leave the rest of the line
-//; blank.
-AlignTextLeft:
+//; its first character to its last, TEXT_COLS at most, centred, and leave the
+//; rest of the line blank. An odd number of spare columns moves the band half
+//; a column right.
+CentreArtist:
 	ldx #TEXT_COLS - 1
 	lda #$20
 !blank:
@@ -752,17 +769,49 @@ AlignTextLeft:
 	rts
 
 !found:
-	ldx #$00
+	sty artistFrom
+	ldx #ARTIST_FIELD_LENGTH
+!trim:
+	lda ArtistName - 1, x
+	cmp #$20
+	bne !trimmed+
+	dex
+	bne !trim-
+!trimmed:
+	txa
+	sec
+	sbc artistFrom
+	cmp #TEXT_COLS
+	bcc !fits+
+	lda #TEXT_COLS
+!fits:
+	sta artistCount
+
+	//; A = spare columns / 2, the first column; carry = the half column
+	eor #$ff
+	sec
+	adc #TEXT_COLS
+	lsr
+	tax
+	bcc !whole+
+	ldy #BAND_SPRITES - 1
+!shift:
+	lda nameX, y
+	clc
+	adc #BAND_HALF_COLUMN
+	sta nameX, y
+	dey
+	bpl !shift-
+!whole:
+
+	ldy artistFrom
 !copy:
 	lda ArtistName, y
 	sta textBuffer, x
 	iny
-	cpy #ARTIST_FIELD_LENGTH
-	beq !done+
 	inx
-	cpx #TEXT_COLS
+	dec artistCount
 	bne !copy-
-!done:
 	rts
 
 //; Draw one glyph of the text font. A = screen code, X = text column;
@@ -812,7 +861,7 @@ glyphTarget:
 	rts
 
 //; INC/timer.asm calls this with the new MM:SS in timerChars. Whoever called
-//; it, the beam may be on the text sprites, so the drawing is left to
+//; it, the beam may be on the clock sprites, so the drawing is left to
 //; TopBorderHandler.
 TimerPlot:
 	lda #$01
@@ -826,7 +875,7 @@ DrawTimerSprites:
 	sta timerDirty
 	.for (var i = 0; i < TIMER_COLS; i++) {
 		.var column = TIMER_COL + i
-		.var target = TEXT_SPRITES_ADDRESS + (floor(column / 3) * 64) + (TEXT_LINE2_ROW * 3) + mod(column, 3)
+		.var target = CLOCK_SPRITES_ADDRESS + (floor(column / 3) * 64) + mod(column, 3)
 		lda timerChars + i
 		asl
 		asl
@@ -1661,11 +1710,10 @@ frame256Counter:			.byte $00
 
 #if !CODE_ONLY
 
-* = LOGO_SPRITES_ADDRESS "Logo Sprites"
-//; Filled at build time by the web app from the logo picture
+* = NAME_SPRITES_ADDRESS "Name Sprites"
 	.fill BAND_SPRITES * 64, $00
 
-* = TEXT_SPRITES_ADDRESS "Text Sprites"
+* = CLOCK_SPRITES_ADDRESS "Clock Sprites"
 	.fill BAND_SPRITES * 64, $00
 
 * = TITLE_SPRITES_ADDRESS "Title Sprites"

@@ -134,7 +134,9 @@ the command line tool emits.
 - Pure enough to run in Node - see `scripts/test-logo-fit.js`
 
 **`sprite-strip.js`** - A logo made of sprites
-- For inputs with `convertType: "sprites"` (the RaistlinMirrorBarsFire logo): a
+- No shipped player has such an input at present: RaistlinMirrorBarsFire had a
+  sprite logo in its top border until the artist took that place
+- For inputs with `convertType: "sprites"`: a
   picture `spriteCount` x 24 pixels wide and 21 high becomes that many hires
   sprites side by side, 64 bytes each, plus one colour byte per sprite
 - The background is the transparent pixels when the picture has any, otherwise

@@ -5,51 +5,6 @@
   "needsSaveRestore": true,
   "colorEffectType": "mirrorfire",
   "fontType": "1x1",
-  "inputs": [
-    {
-      "id": "sprite-logo-input",
-      "label": "Logo",
-      "type": "file",
-      "accept": ".png",
-      "required": false,
-      "default": "PNG/SpriteLogos/0-default.png",
-      "description": "192x21 PNG, shown in the top border as eight sprites. Each 24-pixel-wide slice is drawn in one colour; transparent pixels are the background (or the most common colour, when nothing is transparent).",
-      "memory": {
-        "bank4000": [
-          {
-            "name": "sprites",
-            "sourceOffset": "0x0000",
-            "targetAddress": "0x6800",
-            "size": "0x0200",
-            "mapLabel": "Graphics: logo sprites"
-          },
-          {
-            "name": "colors",
-            "sourceOffset": "0x0200",
-            "targetAddress": "0x4098",
-            "size": "0x0008"
-          }
-        ],
-        "bank8000": [
-          {
-            "name": "sprites",
-            "sourceOffset": "0x0000",
-            "targetAddress": "0xA800",
-            "size": "0x0200",
-            "mapLabel": "Graphics: logo sprites"
-          },
-          {
-            "name": "colors",
-            "sourceOffset": "0x0200",
-            "targetAddress": "0x8098",
-            "size": "0x0008"
-          }
-        ]
-      },
-      "convertType": "sprites",
-      "spriteCount": 8
-    }
-  ],
   "layouts": {
     "bank4000": {
       "baseAddress": "0x4000",
@@ -71,12 +26,12 @@
       "saveRestoreMaxSize": "0x3800",
       "graphicsSegments": [
         {
-          "name": "Graphics: logo sprites",
+          "name": "Graphics: name sprites",
           "off": "0x0000",
           "len": "0x0200"
         },
         {
-          "name": "Graphics: text sprites",
+          "name": "Graphics: clock sprites",
           "off": "0x0200",
           "len": "0x0200"
         },

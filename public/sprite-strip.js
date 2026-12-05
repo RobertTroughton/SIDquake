@@ -5,6 +5,9 @@
 // module reduces a picture of exactly that size (count * 24 wide, 21 high) to
 // the bytes such a player loads.
 //
+// No shipped player has such a logo at present (RaistlinMirrorBarsFire had one
+// until the artist took its top border), so nothing reaches this module.
+//
 // What counts as background: transparent pixels when the picture has any,
 // otherwise its most common colour. Every other pixel is set, and each sprite
 // takes the colour most of its own pixels have.

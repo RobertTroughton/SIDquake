@@ -695,7 +695,8 @@ left:
 ## Assembly / players
 - **`SetupStableRaster` is PAL-only** (`SIDPlayers/INC/stablerastersetup.asm`) — writes the PAL `$DC06` latch unconditionally; NTSC exports jitter. Gate the latch on the clock-type byte. [asm — rebuild + NTSC test]
 - **`WithLogo` players are near-clone forks** of their base players — fold behind a `HAS_LOGO` define.
-- **RaistlinMirrorBarsFire shows the first 24 characters of the artist and no song length.** The clock has the second text line to itself, so a length could go beside it. [asm]
+- **RaistlinMirrorBarsFire shows the first 24 characters of the artist and no song length.** The clock has the bottom border to itself, so a length could go beside it. [asm]
+- **The sprite logo conversion has no player.** `public/sprite-strip.js`, `convertSpriteStripPNG()` in `prg-builder.js`, `scripts/make-sprite-logo.js`, `scripts/test-sprite-strip.js` and `public/PNG/SpriteLogos/` were RaistlinMirrorBarsFire's top-border logo until the artist took that place. Give them a player or remove them.
 - **RaistlinMirrorBarsFire's song name has one colour and no outline**, so it is hard to read wherever the fire or the background is close to that colour. An outline needs multicolour sprites, which halve the characters per line to 10. [asm]
 
 ## Memory / relocation — V2.01: full memory configurability

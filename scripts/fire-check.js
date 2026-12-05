@@ -4,23 +4,23 @@
  * the frame.
  *
  * RaistlinMirrorBarsFire draws outside the screen: it opens the top and bottom
- * borders and shows a sprite logo in one and the song text in the other. Both
+ * borders and shows the artist in one and the clock in the other. Both
  * depend on a `$d011` write landing between raster lines 247 and 251 every
  * frame, whatever the tune's play routine is doing at the time. Miss it once
- * and the border closes over the text for that frame and over the logo for the
- * next. Nothing in `npm test` can see that: the WASM 6510 emulator has no VIC.
+ * and the border closes over the clock for that frame and over the artist for
+ * the next. Nothing in `npm test` can see that: the WASM 6510 emulator has no VIC.
  *
  * So this drives the real page to export a .prg, runs it in VICE to a set of
  * frames, and checks each screenshot:
  *
- *   - the logo band is in the top border and the text band in the bottom one,
- *     each inside the 192 pixels its eight sprites cover
+ *   - the artist is in the top border and the clock in the bottom one, each on
+ *     its one text line and centred on the screen
  *   - nothing else is drawn in the borders
  *   - the lower half of the screen mirrors the upper half, outside the band
  *     the song name's sprites cover
  *   - the song name is drawn over the fire, in a colour nothing else uses,
  *     and is the same in every frame
- *   - the logo is the same in every frame, and the clock has moved on
+ *   - the artist is the same in every frame, and the clock has moved on
  *   - some frame has flames in the rows no bar can reach
  *
  * Needs Playwright and VICE (neither is a dependency):
@@ -59,14 +59,16 @@ const SHOT_W = 408, SHOT_H = 293;
 const row = (rasterLine) => rasterLine - 8;
 const SCREEN_X0 = 48, SCREEN_X1 = SCREEN_X0 + 320;
 const SCREEN_TOP = row(51), SCREEN_BOTTOM = row(250);       // the 25-row window, inclusive
-// The eight sprites of either band sit at X = 88 + 24n; sprite X 24 is screen x 0.
-const BAND_X0 = SCREEN_X0 + (88 - 24), BAND_X1 = BAND_X0 + 192;
-// A sprite at Y shows on raster lines Y + 1 .. Y + 21.
-const LOGO_TOP = row(29 + 1), LOGO_BOTTOM = LOGO_TOP + 20;
-const TEXT_TOP = row(254 + 1);
-const ARTIST_ROWS = [TEXT_TOP, TEXT_TOP + 7];               // sprite rows 0-7
-const INFO_ROWS = [TEXT_TOP + 13, TEXT_TOP + 20];           // sprite rows 13-20
-const CLOCK_X0 = BAND_X0 + 19 * 8;                          // text columns 19-23
+const SCREEN_CENTRE = SCREEN_X0 + 160;
+// The eight sprites of either band sit at X = 88 + 24n, or 4 further right to
+// centre a line with an odd number of columns; sprite X 24 is screen x 0.
+const BAND_X0 = SCREEN_X0 + (88 - 24), BAND_X1 = BAND_X0 + 192 + 4;
+// A sprite at Y shows on raster lines Y + 1 .. Y + 21, and each band has one
+// line of text on its sprites' first 8 rows.
+const ARTIST_TOP = row(38 + 1), ARTIST_ROWS = [ARTIST_TOP, ARTIST_TOP + 7];
+const CLOCK_TOP = row(254 + 1), CLOCK_ROWS = [CLOCK_TOP, CLOCK_TOP + 7];
+// MM:SS, five 8-pixel columns about the centre.
+const CLOCK_X0 = SCREEN_CENTRE - 20, CLOCK_X1 = SCREEN_CENTRE + 20;
 // The 24 char rows in use: 12 above the centre line, 12 below.
 const HALF_TOP = row(55), HALF_LINES = 96;
 // Bars stop 9 rows from the centre, so only flames reach the top 3 rows.
@@ -100,30 +102,48 @@ function litRows(img, x0, x1, y0, y1) {
     return n;
 }
 
+// The middle of the lit columns of a rectangle, or null when none is lit.
+function inkCentre(img, x0, x1, y0, y1) {
+    let lo = -1, hi = -1;
+    for (let x = x0; x < x1; x++) {
+        if (!ink(img, x, x + 1, y0, y1)) continue;
+        if (lo < 0) lo = x;
+        hi = x;
+    }
+    return lo < 0 ? null : (lo + hi + 1) / 2;
+}
+
 function sameRegion(a, b, x0, x1, y0, y1) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x < x1; x++) if (a.at(x, y) !== b.at(x, y)) return false;
     return true;
 }
 
 function frameReport(img, label) {
-    check(litRows(img, BAND_X0, BAND_X1, LOGO_TOP, LOGO_BOTTOM) >= 15,
-        label + ': the logo shows in the top border',
-        litRows(img, BAND_X0, BAND_X1, LOGO_TOP, LOGO_BOTTOM) + ' of 21 lines lit');
-    check(ink(img, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1]) > 0
-        && ink(img, BAND_X0, BAND_X1, INFO_ROWS[0], INFO_ROWS[1]) > 0,
-        label + ': both text lines show in the bottom border');
-    check(ink(img, CLOCK_X0, BAND_X1, INFO_ROWS[0], INFO_ROWS[1]) > 0,
-        label + ': the clock shows at the right of the second line');
+    check(litRows(img, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1]) >= 5,
+        label + ': the artist shows in the top border',
+        litRows(img, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1]) + ' of 8 lines lit');
+    check(litRows(img, CLOCK_X0, CLOCK_X1, CLOCK_ROWS[0], CLOCK_ROWS[1]) >= 5,
+        label + ': the clock shows in the bottom border',
+        litRows(img, CLOCK_X0, CLOCK_X1, CLOCK_ROWS[0], CLOCK_ROWS[1]) + ' of 8 lines lit');
 
-    // Everything in the borders that is not one of the two bands.
+    // A glyph has a blank column or two at its side, so the ink of a centred
+    // line can sit that far off the centre.
+    const artistAt = inkCentre(img, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1]);
+    const clockAt = inkCentre(img, CLOCK_X0, CLOCK_X1, CLOCK_ROWS[0], CLOCK_ROWS[1]);
+    check(artistAt !== null && Math.abs(artistAt - SCREEN_CENTRE) <= 2
+        && clockAt !== null && Math.abs(clockAt - SCREEN_CENTRE) <= 2,
+        label + ': the artist and the clock are centred',
+        'ink centred at x = ' + artistAt + ' and ' + clockAt + ', the screen at ' + SCREEN_CENTRE);
+
+    // Everything in the borders that is not one of the two lines.
     const stray =
-        ink(img, 0, img.w, 0, LOGO_TOP - 1) +
-        ink(img, 0, BAND_X0, LOGO_TOP, LOGO_BOTTOM) + ink(img, BAND_X1, img.w, LOGO_TOP, LOGO_BOTTOM) +
-        ink(img, 0, img.w, LOGO_BOTTOM + 1, SCREEN_TOP - 1) +
+        ink(img, 0, img.w, 0, ARTIST_ROWS[0] - 1) +
+        ink(img, 0, BAND_X0, ARTIST_ROWS[0], ARTIST_ROWS[1]) + ink(img, BAND_X1, img.w, ARTIST_ROWS[0], ARTIST_ROWS[1]) +
+        ink(img, 0, img.w, ARTIST_ROWS[1] + 1, SCREEN_TOP - 1) +
         ink(img, 0, SCREEN_X0, SCREEN_TOP, SCREEN_BOTTOM) + ink(img, SCREEN_X1, img.w, SCREEN_TOP, SCREEN_BOTTOM) +
-        ink(img, 0, BAND_X0, SCREEN_BOTTOM + 1, img.h - 1) + ink(img, BAND_X1, img.w, SCREEN_BOTTOM + 1, img.h - 1) +
-        ink(img, BAND_X0, BAND_X1, ARTIST_ROWS[1] + 1, INFO_ROWS[0] - 1) +
-        ink(img, BAND_X0, BAND_X1, INFO_ROWS[1] + 1, img.h - 1);
+        ink(img, 0, img.w, SCREEN_BOTTOM + 1, CLOCK_ROWS[0] - 1) +
+        ink(img, 0, CLOCK_X0, CLOCK_ROWS[0], CLOCK_ROWS[1]) + ink(img, CLOCK_X1, img.w, CLOCK_ROWS[0], CLOCK_ROWS[1]) +
+        ink(img, 0, img.w, CLOCK_ROWS[1] + 1, img.h - 1);
     check(stray === 0, label + ': nothing else is drawn in the borders', stray + ' stray pixels');
 
     // The screen is redrawn while it is being shown, a column at a time, so a
@@ -173,8 +193,6 @@ async function main() {
     }
 
     const first = shots[0], last = shots[shots.length - 1];
-    check(shots.every(s => sameRegion(first, s, BAND_X0, BAND_X1, LOGO_TOP, LOGO_BOTTOM)),
-        'the logo is the same in every frame');
     check(shots.every(s => sameRegion(first, s, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1])),
         'the artist is the same in every frame');
 
@@ -207,7 +225,7 @@ async function main() {
     }
     check(titlePixels >= 200, 'the song name is drawn over the fire and is the same in every frame',
         titlePixels + ' pixels in a colour of their own');
-    check(!sameRegion(first, last, CLOCK_X0, BAND_X1, INFO_ROWS[0], INFO_ROWS[1]),
+    check(!sameRegion(first, last, CLOCK_X0, CLOCK_X1, CLOCK_ROWS[0], CLOCK_ROWS[1]),
         'the clock moved between frame ' + frames[0] + ' and frame ' + frames[frames.length - 1]);
     const flames = shots.map(s => ink(s, SCREEN_X0, SCREEN_X1, HALF_TOP, HALF_TOP + FLAME_ONLY_LINES - 1));
     check(flames.some(n => n > 0), 'flames reach the rows above the tallest bar in some frame',

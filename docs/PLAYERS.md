@@ -133,8 +133,8 @@ emulator; `scripts/piano-lit-count.js` reports how many keys a tune keeps lit.
 ## Mirror bars with fire
 
 `RaistlinMirrorBarsFire` is RaistlinMirrorBars with four additions: flames
-above and below the bars, a sprite logo in the top border, the song name in
-large text over the fire, and the artist and clock in the bottom border. It
+above and below the bars, the artist in the top border, the song name in
+large text over the fire, and the clock in the bottom border. It
 ships in all three bar-data methods.
 
 **Screen.** One screen buffer of 24 char rows, 12 above the centre line and 12
@@ -164,18 +164,12 @@ c0 under one that fills it. A short bar then ends in the colour the taller bars
 beside it blend into, and c0 only ever shows over c1.
 
 **Borders.** `MusicFrameHandler` (raster line 248) clears RSEL so the bottom
-border never starts, and moves the eight sprites to the text band.
-`TopBorderHandler` (line 4) sets RSEL again, moves the sprites to the logo band
-and redraws the clock when it has changed. With extended colour mode on, the
+border never starts, and moves the eight sprites to the clock band.
+`TopBorderHandler` (line 4) sets RSEL again, moves the sprites to the artist
+band and redraws the clock when it has changed. With extended colour mode on, the
 VIC fills the opened border from byte `$39ff` of the bank, the last row of
 char 63, which the charset keeps zero. Both border bands are eight unexpanded
 hires sprites side by side, 192 pixels wide, starting at sprite X 88.
-
-**Logo.** The exporter converts a 192x21 picture into the eight logo sprites
-and one colour per sprite (`public/sprite-strip.js`, see
-[`EXPORT.md`](EXPORT.md)). The default is
-`public/PNG/SpriteLogos/0-default.png`, written by
-`scripts/make-sprite-logo.js`.
 
 **Song name.** `TitleBandHandler` (line 100) turns seven of the sprites into
 the title band: hires, expanded both ways, side by side across the screen at
@@ -185,16 +179,23 @@ on one line when it fits, otherwise on two, broken at the last space that fits
 the first line (`WrapTitle`), each line centred to the half glyph. The text has
 one colour and no outline, so it has to be a colour the fire does not use; the
 default is dark grey (the Title Colour option, `titleColor` in the data
-block). `SetTextSprites` puts the sprites' X positions and size back for the
+block). `SetClockSprites` puts the sprites' X positions and size back for the
 border bands.
 
-**Text.** The text band is two lines of 24 characters drawn into the sprites
-from the 1x1 font: the artist on sprite rows 0-7 and the `MM:SS` clock at the
-right of rows 13-20. The clock comes from `INC/timer.asm` built with
-`TIMER_EXTERNAL_DRAW`: `DrawTimer` fills `timerChars` and jumps to the player's
-`TimerPlot`, which only raises a flag. The redraw itself happens in
-`TopBorderHandler`, while the beam is far from the text band. The song length
-is not shown.
+**Border text.** Each border band holds one line of 24 columns of the 1x1
+font, on the first 8 rows of its sprites: the artist above the screen (sprite
+Y 38) and the `MM:SS` clock below it (Y 254), both the same distance from the
+fire, both in the Text Colour. Each is centred on the screen to the half
+column. A line with an odd number of columns to spare is drawn half a column
+left of centre in its sprites and its band stands 4 pixels further right:
+`CentreArtist` works that out for the artist at start-up and adds it to
+`nameX`, the X positions `SetNameSprites` writes; for the clock it is a
+constant (`CLOCK_X`). An artist longer than 24 characters is cut off.
+
+The clock comes from `INC/timer.asm` built with `TIMER_EXTERNAL_DRAW`:
+`DrawTimer` fills `timerChars` and jumps to the player's `TimerPlot`, which
+only raises a flag. The redraw itself happens in `TopBorderHandler`, while the
+beam is far from the clock band. The song length is not shown.
 
 **Fire.** `heat` holds one value (0-63) per cell of the upper half. A fire step
 works on one column. It first writes the seed heat into the cells the bar
