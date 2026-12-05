@@ -17,6 +17,7 @@
  * Tunes are file names under SID/. method is realtime, shadow or fft; without
  * one the export uses whatever picking the card selects. A file on the disk is
  * named after its tune and method, cut to the 16 characters a 1541 allows.
+ * A tune that will not export is reported and left off.
  */
 
 const fs = require('fs');
@@ -42,12 +43,20 @@ async function main() {
         const suffix = method ? ' ' + method.slice(0, 2) : '';
         let name = stem.slice(0, 16 - suffix.length).trim() + suffix;
         for (let n = 2; used.has(name); n++) name = name.slice(0, 15) + n;
-        used.add(name);
         const prg = path.join(dir, files.length + '.prg');
-        fs.writeFileSync(prg, await exportPRG({ sid, visualizer, method }));
+        // A tune the player cannot take (no room for its FFT data, a multi-speed
+        // tune with the shadow method) is left off the disk.
+        try {
+            fs.writeFileSync(prg, await exportPRG({ sid, visualizer, method }));
+        } catch (e) {
+            console.log('  skipped: ' + String(e.message).split(' | ')[0]);
+            continue;
+        }
+        used.add(name);
         console.log('  ' + fs.statSync(prg).size + ' bytes as "' + name + '"');
         files.push({ prg, name });
     }
+    if (!files.length) throw new Error('nothing exported');
 
     if (fs.existsSync(out)) fs.unlinkSync(out);
     const args = ['-format', visualizer.toLowerCase().slice(0, 16) + ',sq', 'd64', out];
