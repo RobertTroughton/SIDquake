@@ -132,9 +132,10 @@ emulator; `scripts/piano-lit-count.js` reports how many keys a tune keeps lit.
 
 ## Mirror bars with fire
 
-`RaistlinMirrorBarsFire` is RaistlinMirrorBars with three additions: flames
-above and below the bars, a sprite logo in the top border and the song text in
-the bottom border. It ships in all three bar-data methods.
+`RaistlinMirrorBarsFire` is RaistlinMirrorBars with four additions: flames
+above and below the bars, a sprite logo in the top border, the song name in
+large text over the fire, and the artist and clock in the bottom border. It
+ships in all three bar-data methods.
 
 **Screen.** One screen buffer of 24 char rows, 12 above the centre line and 12
 below. A bar is at most 9 rows tall, so each half keeps 3 rows that only flames
@@ -143,15 +144,26 @@ is written once at start-up from `fireRowColors` in the data block, one colour
 per row, bright at the centre and dark at the outer edge. Nothing writes colour
 RAM after that: a flame changes shade by rising into the next row.
 
+**Colour blends.** The screen is in extended colour mode, where the top two
+bits of a screen code pick one of four background colours for the cell. That
+lets a cell dither between two fire colours and not only against black.
+Counting rows from the centre line, the fade's six colours c0-c5 sit on rows
+0, 1, 2-3, 4-6, 7 and 8-11 (`generateLineGradientFire()` in
+`public/color-palettes-data.js` lays them out), and `InitializeColors` puts
+c1, c2 and c4 in `$d022`-`$d024`. A cell a bar fills is solid on odd rows and a
+dither between two neighbouring colours on even rows (`barCell()`), so a bar
+runs from c0 at the centre line to c5 at its top without a hard edge and the
+brightest colour only shows as a dither on the centre row. Flames and bar tips
+use background 0, the screen colour. The mode leaves 64 chars: 32 flame chars,
+the bar chars, and nothing above code 52.
+
 **Borders.** `MusicFrameHandler` (raster line 248) clears RSEL so the bottom
 border never starts, and moves the eight sprites to the text band.
 `TopBorderHandler` (line 4) sets RSEL again, moves the sprites to the logo band
-and redraws the clock when it has changed. The last byte of the VIC bank is
-kept zero, since the VIC shows it across the opened border. That rules out the
-`$C000` bank, where the byte is half of the IRQ vector; the layout's `size`
-runs to the bank end so the exporter never picks it. Both bands are
-eight unexpanded hires sprites side by side, 192 pixels wide, starting at
-sprite X 88.
+and redraws the clock when it has changed. With extended colour mode on, the
+VIC fills the opened border from byte `$39ff` of the bank, the last row of
+char 63, which the charset keeps zero. Both border bands are eight unexpanded
+hires sprites side by side, 192 pixels wide, starting at sprite X 88.
 
 **Logo.** The exporter converts a 192x21 picture into the eight logo sprites
 and one colour per sprite (`public/sprite-strip.js`, see
@@ -159,13 +171,24 @@ and one colour per sprite (`public/sprite-strip.js`, see
 `public/PNG/SpriteLogos/0-default.png`, written by
 `scripts/make-sprite-logo.js`.
 
+**Song name.** `TitleBandHandler` (line 100) turns seven of the sprites into
+the title band: hires, expanded both ways, side by side across the screen at
+Y 129, so that they straddle the centre line. A font pixel is 2x2 screen pixels
+and a line holds 20 glyphs. `DrawTitleSprites` draws the name once at start-up:
+on one line when it fits, otherwise on two, broken at the last space that fits
+the first line (`WrapTitle`), each line centred to the half glyph. The text has
+one colour and no outline, so it has to be a colour the fire does not use; the
+default is dark grey (the Title Colour option, `titleColor` in the data
+block). `SetTextSprites` puts the sprites' X positions and size back for the
+border bands.
+
 **Text.** The text band is two lines of 24 characters drawn into the sprites
-at start-up from the 1x1 font: the song name on sprite rows 0-7, and on rows
-13-20 the artist (first 18 characters) with the `MM:SS` clock at the right. The
-clock comes from `INC/timer.asm` built with `TIMER_EXTERNAL_DRAW`: `DrawTimer`
-fills `timerChars` and jumps to the player's `TimerPlot`, which only raises a
-flag. The redraw itself happens in `TopBorderHandler`, while the beam is far
-from the text band. The song length is not shown.
+from the 1x1 font: the artist on sprite rows 0-7 and the `MM:SS` clock at the
+right of rows 13-20. The clock comes from `INC/timer.asm` built with
+`TIMER_EXTERNAL_DRAW`: `DrawTimer` fills `timerChars` and jumps to the player's
+`TimerPlot`, which only raises a flag. The redraw itself happens in
+`TopBorderHandler`, while the beam is far from the text band. The song length
+is not shown.
 
 **Fire.** `heat` holds one value (0-63) per cell of the upper half. A fire step
 works on one column. It first writes the seed heat into the cells the bar
@@ -185,13 +208,13 @@ same row. The main loop then runs `FIRE_COLUMNS_MINIMUM` fire steps, and up to
 tune with realtime analysis leaves the least time, so its fire moves slowest;
 shadow and FFT exports reach the cap.
 
-**Charset.** The injected 1x1 font sits in chars 0-95 and is only read by the
-CPU (the screen never shows text). The flame set is 16 densities at
-`FLAME_CHAR`, with the same 16 upside down 16 codes later, so `ora #$10` turns
-a flame char into its mirror. The bar chars are part of the player, not a
-selectable bar style: a bar is a solid block the full width of its column, and
-its tip char carries flame dither in the pixel rows above the bar, so bars and
-flames read as one shape.
+**Charset.** The flame set is 16 densities at `FLAME_CHAR`, with the same 16
+upside down 16 codes later, so `ora #$10` turns a flame char into its mirror.
+The bar chars are part of the player, not a selectable bar style: a bar is the
+full width of its column, and its tip char carries flame dither in the pixel
+rows above the bar, so bars and flames read as one shape. The injected 1x1
+font sits above the 64 chars the screen can show, at `FONT_ADDRESS`, and is
+only read by the CPU.
 
 **FFT heights.** The baked FFT data keeps every band that carries signal near
 full height, which fills the screen and leaves the flames no room. The FFT
@@ -199,8 +222,8 @@ variant passes each height through `fftHeightCurve` (`FFT_HEIGHT_SCALE`,
 `FFT_HEIGHT_GAMMA`) before drawing; realtime and shadow heights are used as
 they come.
 
-`scripts/fire-check.js` runs an export in VICE and measures the borders, both
-bands, the mirror and the flames. See
+`scripts/fire-check.js` runs an export in VICE and measures the borders, the
+three sprite bands, the mirror and the flames. See
 [`TESTING.md`](TESTING.md#raster-splits-vice).
 
 ## Rules that bite

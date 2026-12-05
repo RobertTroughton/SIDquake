@@ -7,15 +7,16 @@
 
 //; On Load
 //; VICBANK + $2800-$29FF : Logo sprites (8 x 64 bytes, a 192x21 picture)
-//; VICBANK + $3800-$3AFF : Text font (1x1, read by the CPU only)
-//; VICBANK + $3D00-$3DFF : Flame chars
-//; VICBANK + $3F00-$3FAF : Bar chars
+//; VICBANK + $3800-$38FF : Flame chars
+//; VICBANK + $3900-$39FF : Bar chars
+//; VICBANK + $3A00-$3CFF : Text font (1x1, read by the CPU only)
 
 //; Real-time
 //; VICBANK + $2800-$29FF : Logo sprites
-//; VICBANK + $2A00-$2BFF : Text sprites (song name, artist, clock)
+//; VICBANK + $2A00-$2BFF : Text sprites (artist, clock)
+//; VICBANK + $2C00-$2DFF : Title sprites (song name)
 //; VICBANK + $3000-$33FF : Screen
-//; VICBANK + $3800-$3FFF : CharSet
+//; VICBANK + $3800-$3CFF : CharSet
 
 .var LOAD_ADDRESS                   = cmdLineVars.get("loadAddress").asNumber()
 .var CODE_ADDRESS                   = cmdLineVars.get("sysAddress").asNumber()
@@ -78,15 +79,17 @@ bakedLenSec:
 bakedHasLength:
     .byte $00                           // $5F: 1 when a detected loop gives a real length
     .fill $73 - $60, $00                // Reserved bytes $60..$72
+titleColor:
+    .byte $0b                           // Byte 115 ($73): colour of the song name over the fire (default: dark grey)
 textColor:
-    .byte $01                           // Byte 115 ($73): colour of the text sprites (default: white)
+    .byte $01                           // Byte 116 ($74): colour of the artist and clock (default: white)
     .fill DATA_ADDRESS + $75 - *, $00
 bakedLastKfFrames:
     .byte $00                           // $75: frames the baked stream's last keyframe lasts (0 = bakedFrameDivisor)
     .fill DATA_ADDRESS + $80 - *, $00   // Pad to data-block offset $80
 fireRowColors:                          // $80-$97: colour of each char row, top to bottom (injected at export)
-    .fill HALF_ROWS, List().add($09, $09, $02, $02, $08, $08, $0a, $0a, $07, $07, $01, $01).get(i)
-    .fill HALF_ROWS, List().add($01, $01, $07, $07, $0a, $0a, $08, $08, $02, $02, $09, $09).get(i)
+    .fill HALF_ROWS, List().add($09, $09, $09, $09, $02, $08, $08, $08, $0a, $0a, $07, $01).get(i)
+    .fill HALF_ROWS, List().add($01, $07, $0a, $0a, $08, $08, $08, $02, $09, $09, $09, $09).get(i)
 logoSpriteColors:                       // $98-$9F: colour of each logo sprite, left to right (injected at export)
     .fill 8, $01
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
@@ -125,6 +128,10 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 .const CHARSET_ADDRESS					= VIC_BANK_ADDRESS + (CHARSET_BANK * $800)
 .const LOGO_SPRITES_ADDRESS				= VIC_BANK_ADDRESS + $2800
 .const TEXT_SPRITES_ADDRESS				= VIC_BANK_ADDRESS + $2A00
+.const TITLE_SPRITES_ADDRESS			= VIC_BANK_ADDRESS + $2C00
+//; The screen is in extended colour mode and can only show chars 0-63, so the
+//; text font sits above them. It is read by the CPU, never shown.
+.const FONT_ADDRESS						= CHARSET_ADDRESS + $200
 
 .const D018_VALUE						= (SCREEN_BANK * 16) + (CHARSET_BANK * 2)
 
@@ -133,16 +140,29 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; The bars sit against the centre line: bar row 0..8 is half row 3..11.
 .const FIRST_BAR_ROW					= HALF_ROWS - TOP_SPECTRUM_HEIGHT
 
-//; Char codes. The flame set is 16 densities (0 = blank) and the same 16
-//; upside down for the lower half, 16 codes on, so that ORA #$10 turns one
-//; into the other.
-.const FLAME_CHAR						= $a0
+//; Char codes, all below 64: the top two bits of a screen code pick the cell's
+//; background colour instead (extended colour mode). The flame set is 16
+//; densities (0 = blank) and the same 16 upside down for the lower half, 16
+//; codes on, so that ORA #$10 turns one into the other.
+.const FLAME_CHAR						= $00
 .const FLAME_CHAR_MIRROR				= FLAME_CHAR + $10
-.const BAR_CHAR							= 224
-.const BAR_CHAR_MIRROR					= BAR_CHAR + 10
-//; A silent bar's one pixel row, kept clear of the flames the tip chars get.
-.const BASELINE_CHAR					= BAR_CHAR + 20
-.const BASELINE_CHAR_MIRROR				= BAR_CHAR + 21
+//; BAR_CHAR + n is a bar's tip with n + 1 solid pixel rows (n = 0..6).
+.const BAR_CHAR							= $20
+.const BAR_CHAR_MIRROR					= BAR_CHAR + 7
+.const SOLID_CHAR						= BAR_CHAR + 14
+//; A dither from the cell's colour at the centre-line edge to its background
+//; colour at the far edge, and the same the other way round.
+.const BLEND_CHAR						= BAR_CHAR + 15
+.const BLEND_CHAR_MIRROR				= BAR_CHAR + 16
+.const BLEND_INVERSE_CHAR				= BAR_CHAR + 17
+.const BLEND_INVERSE_CHAR_MIRROR		= BAR_CHAR + 18
+//; A silent bar's one pixel row.
+.const BASELINE_CHAR					= BAR_CHAR + 19
+.const BASELINE_CHAR_MIRROR				= BAR_CHAR + 20
+//; The background colours $d022-$d024, as screen code bits.
+.const BACKGROUND_1						= $40
+.const BACKGROUND_2						= $80
+.const BACKGROUND_3						= $c0
 //; What a cell a falling bar has just left shows until the fire reaches it.
 .const VACATED_LEVEL					= 11
 
@@ -171,7 +191,7 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 .const FFT_HEIGHT_SCALE					= 0.85
 .const FFT_HEIGHT_GAMMA					= 2.5
 
-//; The two sprite bands: 8 unexpanded sprites side by side, centred, one row
+//; The two border bands: 8 unexpanded sprites side by side, centred, one row
 //; above the screen (the logo) and one below it (the text).
 .const BAND_SPRITES						= 8
 .const BAND_X							= 88
@@ -180,20 +200,36 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 .const LOGO_SPRITE_PTR					= (LOGO_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
 .const TEXT_SPRITE_PTR					= (TEXT_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
 
-//; Text band: 24 columns of a 1x1 font. Song name on sprite rows 0-7, and on
-//; rows 13-20 the artist on the left with the clock on the right.
+//; Text band: 24 columns of a 1x1 font. The artist on sprite rows 0-7, and
+//; the clock at the right of rows 13-20.
 .const TEXT_COLS						= BAND_SPRITES * 3
 .const TEXT_LINE2_ROW					= 13
 .const TIMER_COLS						= 5
 .const TIMER_COL						= TEXT_COLS - TIMER_COLS
-.const ARTIST_COLS						= TIMER_COL - 1
 //; The artist field's last 4 bytes ($4C-$4F) hold the baked loop-end time.
 .const ARTIST_FIELD_LENGTH				= 28
 
+//; Title band: the song name over the fire, in sprites expanded both ways, so
+//; a font pixel is 2x2 and a glyph 16x16. Seven of them span the screen: 20
+//; glyphs, and a 21st behind the right border. A sprite is 21 rows, which
+//; holds two lines of text.
+.const TITLE_SPRITES					= 7
+.const TITLE_X							= 24
+.const TITLE_SPRITE_Y					= 129
+.const TITLE_SPRITE_PTR					= (TITLE_SPRITES_ADDRESS - VIC_BANK_ADDRESS) / 64
+.const TITLE_COLS						= 20
+.const TITLE_LINE1_ROW					= 1
+.const TITLE_LINE2_ROW					= 12
+.const TITLE_SINGLE_ROW					= 6
+.const TITLE_FIELD_LENGTH				= 32
+
 //; $d011: 25 rows with the picture 4 lines down, so that the 24 rows in use sit
 //; in the middle of the window; the 24-row value is what opens the border.
-.const D011_VALUE						= $1f
-.const D011_OPEN_BORDER					= $17
+//; Both have extended colour mode on. With it the VIC fills the opened borders
+//; from byte $39ff of the bank (the last row of char 63, kept 0) and not from
+//; the bank's last byte.
+.const D011_VALUE						= $5f
+.const D011_OPEN_BORDER					= $57
 
 
 //; =============================================================================
@@ -225,6 +261,8 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 .const MUSIC_SYNC_LINE = 248
 //; Top of the frame: back to 25 rows, and the sprites become the logo.
 .const TOP_BORDER_LINE = 4
+//; Between the logo and the song name: the sprites become the title band.
+.const TITLE_BAND_LINE = 100
 
 .import source "../INC/common.asm"
 .import source "../INC/keyboard.asm"
@@ -263,6 +301,19 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
             .if (intensity > threshold) {
                 .eval bits = bits | (128 >> x)
             }
+        }
+    }
+    .return bits
+}
+
+//; One pixel row of the blend char: the same dither, from nearly all ink on
+//; the cell's bottom row to nearly none on its top row.
+.function blendRow(y) {
+    .var bits = 0
+    .for (var x = 0; x < 8; x++) {
+        .var threshold = (flameDither.get(((y & 3) * 4) + (x & 3)) + 0.5) / 16
+        .if ((y + 0.5) / 8 > threshold) {
+            .eval bits = bits | (128 >> x)
         }
     }
     .return bits
@@ -315,6 +366,7 @@ Initialize:
 	jsr ClearScreen
 	jsr InitializeColors
 	jsr DrawTextSprites
+	jsr DrawTitleSprites
 	jsr SetLogoSprites
 	jsr InitTimer
 	jsr DrawTimerSprites
@@ -450,10 +502,11 @@ InitializeVIC:
 
 //; =============================================================================
 //; INTERRUPT HANDLERS (see INC/multicallirq.asm for the shared scheduler)
-//; Two raster events per frame: the frame call at MUSIC_SYNC_LINE, which opens
-//; the bottom border and turns the sprites into the text band, and the event
-//; at TOP_BORDER_LINE, which turns them back into the logo. Both are "urgent":
-//; they may interrupt a music call, flip the VIC registers and return.
+//; Three raster events per frame: the frame call at MUSIC_SYNC_LINE, which
+//; opens the bottom border and turns the sprites into the text band, the event
+//; at TOP_BORDER_LINE, which turns them into the logo, and the one at
+//; TITLE_BAND_LINE, which turns them into the song name. All are "urgent": they
+//; may interrupt a music call, flip the VIC registers and return.
 //; =============================================================================
 
 //; Music call 0, raster-driven once per frame: open the border and bring the
@@ -482,6 +535,12 @@ TopBorderHandler:
 	beq !drawn+
 	jsr DrawTimerSprites
 !drawn:
+
+	SetNextRasterEvent(TITLE_BAND_LINE, TitleBandHandler)
+	jmp ExitIRQ
+
+TitleBandHandler:
+	jsr SetTitleSprites
 
 	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
 	jmp ExitIRQ
@@ -534,9 +593,10 @@ FrameCall:
 
 //; =============================================================================
 //; SPRITE BANDS
-//; The sprites' X positions never change (InitializeVIC); the two handlers
-//; move all 8 between the top border and the bottom border and give them the
-//; other band's data and colours.
+//; Three handlers move the 8 sprites down the frame: logo in the top border,
+//; song name over the fire, text in the bottom border. Each gives them the
+//; band's position, data and colours. The two border bands share their X
+//; positions and size, so only SetTitleSprites and SetTextSprites write those.
 //; =============================================================================
 
 SetLogoSprites:
@@ -550,6 +610,32 @@ SetLogoSprites:
 	}
 	rts
 
+//; Sprite 7 is not part of the title: it keeps the logo's Y, which the beam
+//; has passed.
+SetTitleSprites:
+	ldy #TITLE_SPRITE_Y
+	ldx titleColor
+	.for (var i = 0; i < TITLE_SPRITES; i++) {
+		sty $d001 + (i * 2)
+		lda #<(TITLE_X + (i * 48))
+		sta $d000 + (i * 2)
+		stx $d027 + i
+		lda #TITLE_SPRITE_PTR + i
+		sta SCREEN_ADDRESS + $3f8 + i
+	}
+	.var titleMsb = $80
+	.for (var i = 0; i < TITLE_SPRITES; i++) {
+		.if (TITLE_X + (i * 48) > 255) {
+			.eval titleMsb = titleMsb | (1 << i)
+		}
+	}
+	lda #titleMsb
+	sta $d010
+	lda #(1 << TITLE_SPRITES) - 1
+	sta $d017
+	sta $d01d
+	rts
+
 SetTextSprites:
 	ldy #TEXT_SPRITE_Y
 	ldx textColor
@@ -559,6 +645,15 @@ SetTextSprites:
 		lda #TEXT_SPRITE_PTR + i
 		sta SCREEN_ADDRESS + $3f8 + i
 	}
+	.for (var i = 0; i < TITLE_SPRITES; i++) {
+		lda #<(BAND_X + (i * 24))
+		sta $d000 + (i * 2)
+	}
+	lda #$80
+	sta $d010
+	lda #$00
+	sta $d017
+	sta $d01d
 	rts
 
 //; =============================================================================
@@ -570,10 +665,8 @@ textColumnLo:   .fill TEXT_COLS, <(TEXT_SPRITES_ADDRESS + (floor(i / 3) * 64) + 
 textColumnHi:   .fill TEXT_COLS, >(TEXT_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
 
 textBuffer:     .fill TEXT_COLS, $20
-alignFieldLength:   .byte $00
-alignColumns:       .byte $00
 
-//; Song name on the top line, artist on the bottom line, both from the left.
+//; The artist on the top line, from the left. The clock has the bottom line.
 DrawTextSprites:
 	lda #$00
 	tax
@@ -583,24 +676,8 @@ DrawTextSprites:
 	inx
 	bne !clear-
 
-	lda #32
-	sta alignFieldLength
-	lda #TEXT_COLS
-	sta alignColumns
-	lda #<SongName
-	ldy #>SongName
 	jsr AlignTextLeft
 	lda #$00
-	jsr DrawTextLine
-
-	lda #ARTIST_FIELD_LENGTH
-	sta alignFieldLength
-	lda #ARTIST_COLS
-	sta alignColumns
-	lda #<ArtistName
-	ldy #>ArtistName
-	jsr AlignTextLeft
-	lda #TEXT_LINE2_ROW * 3
 	//; falls through
 
 //; Draw textBuffer across the band. A = byte offset of the line's first sprite row.
@@ -615,15 +692,10 @@ DrawTextLine:
 	bne !loop-
 	rts
 
-//; The exporter centres each name in its field. Copy the one at (A = lo,
-//; Y = hi) into textBuffer from its first character on, alignColumns at most,
-//; and leave the rest of the line blank.
+//; The exporter centres the artist in its field. Copy it into textBuffer from
+//; its first character on, TEXT_COLS at most, and leave the rest of the line
+//; blank.
 AlignTextLeft:
-	sta alignFind + 1
-	sta alignCopy + 1
-	sty alignFind + 2
-	sty alignCopy + 2
-
 	ldx #TEXT_COLS - 1
 	lda #$20
 !blank:
@@ -633,26 +705,24 @@ AlignTextLeft:
 
 	ldy #$00
 !find:
-alignFind:
-	lda $ffff, y
+	lda ArtistName, y
 	cmp #$20
 	bne !found+
 	iny
-	cpy alignFieldLength
+	cpy #ARTIST_FIELD_LENGTH
 	bne !find-
 	rts
 
 !found:
 	ldx #$00
 !copy:
-alignCopy:
-	lda $ffff, y
+	lda ArtistName, y
 	sta textBuffer, x
 	iny
-	cpy alignFieldLength
+	cpy #ARTIST_FIELD_LENGTH
 	beq !done+
 	inx
-	cpx alignColumns
+	cpx #TEXT_COLS
 	bne !copy-
 !done:
 	rts
@@ -668,7 +738,7 @@ DrawGlyph:
 	lsr
 	lsr
 	clc
-	adc #>CHARSET_ADDRESS
+	adc #>FONT_ADDRESS
 	sta glyphSource + 2
 	pla
 	asl
@@ -725,10 +795,248 @@ DrawTimerSprites:
 		asl
 		tax
 		.for (var row = 0; row < 8; row++) {
-			lda CHARSET_ADDRESS + $100 + row, x
+			lda FONT_ADDRESS + $100 + row, x
 			sta target + (row * 3)
 		}
 	}
+	rts
+
+//; =============================================================================
+//; TITLE BAND
+//; The song name, drawn once into the title sprites: one line when it fits
+//; TITLE_COLS, otherwise two, broken at a space where there is one. Each line
+//; is centred to the half glyph.
+//; =============================================================================
+
+//; Address of each title column's byte in the first sprite row.
+titleColumnLo:  .fill TITLE_SPRITES * 3, <(TITLE_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
+titleColumnHi:  .fill TITLE_SPRITES * 3, >(TITLE_SPRITES_ADDRESS + (floor(i / 3) * 64) + mod(i, 3))
+
+titleBuffer:        .fill TITLE_FIELD_LENGTH, $20
+titleLength:        .byte $00
+titleLine1Count:    .byte $00
+titleLine1Row:      .byte $00
+titleLine2From:     .byte $00
+titleLine2Count:    .byte $00
+titleFrom:          .byte $00
+titleCount:         .byte $00
+titleColumn:        .byte $00
+titleHalf:          .byte $00
+titleRowsLeft:      .byte $00
+titleBits:          .byte $00
+
+DrawTitleSprites:
+	lda #$00
+	tax
+!clear:
+	sta TITLE_SPRITES_ADDRESS, x
+	sta TITLE_SPRITES_ADDRESS + $100, x
+	inx
+	bne !clear-
+
+	jsr WrapTitle
+
+	lda titleLine1Count
+	beq !done+
+	sta titleCount
+	lda #$00
+	sta titleFrom
+	ldx titleLine1Row
+	jsr DrawTitleLine
+
+	lda titleLine2Count
+	beq !done+
+	sta titleCount
+	lda titleLine2From
+	sta titleFrom
+	ldx #TITLE_LINE2_ROW
+	jmp DrawTitleLine
+!done:
+	rts
+
+//; Copy the song name into titleBuffer without the spaces the exporter
+//; centres it with, and decide where its lines start and end.
+WrapTitle:
+	lda #$00
+	sta titleLine1Count
+	sta titleLine2Count
+
+	ldy #$00
+!find:
+	lda SongName, y
+	cmp #$20
+	bne !found+
+	iny
+	cpy #TITLE_FIELD_LENGTH
+	bne !find-
+	rts
+
+!found:
+	ldx #$00
+!copy:
+	lda SongName, y
+	sta titleBuffer, x
+	cmp #$20
+	beq !space+
+	stx titleLength
+!space:
+	inx
+	iny
+	cpy #TITLE_FIELD_LENGTH
+	bne !copy-
+	inc titleLength
+
+	lda #TITLE_SINGLE_ROW
+	sta titleLine1Row
+	lda titleLength
+	cmp #TITLE_COLS + 1
+	bcs !twoLines+
+	sta titleLine1Count
+	rts
+
+!twoLines:
+	lda #TITLE_LINE1_ROW
+	sta titleLine1Row
+	//; The last space that leaves the first line no longer than TITLE_COLS.
+	//; A name with none there is broken in the middle of the word.
+	ldx #TITLE_COLS
+!search:
+	lda titleBuffer, x
+	cmp #$20
+	beq !atSpace+
+	dex
+	bne !search-
+	ldx #TITLE_COLS
+	stx titleLine1Count
+	bne !secondLine+
+!atSpace:
+	stx titleLine1Count
+	inx
+!secondLine:
+	stx titleLine2From
+	lda titleLength
+	sec
+	sbc titleLine2From
+	cmp #TITLE_COLS + 1
+	bcc !fits+
+	lda #TITLE_COLS
+!fits:
+	sta titleLine2Count
+	rts
+
+//; Draw titleCount characters of titleBuffer from titleFrom, centred, with
+//; the top of the glyphs on sprite row X.
+DrawTitleLine:
+	lda titleRowOffset, x
+	sta titleLine + 1
+
+	//; TITLE_COLS - titleCount glyphs are spare: half of them go on the left,
+	//; and an odd one out shifts the line by half a glyph.
+	lda #TITLE_COLS
+	sec
+	sbc titleCount
+	lsr
+	sta titleColumn
+	lda #$00
+	rol
+	sta titleHalf
+
+!glyph:
+	ldx titleFrom
+	lda titleBuffer, x
+	jsr DrawTitleGlyph
+	inc titleColumn
+	inc titleFrom
+	dec titleCount
+	bne !glyph-
+	rts
+
+titleRowOffset: .fill 21, i * 3
+
+//; Draw one glyph of the text font into the title sprites. A = screen code;
+//; it goes to column titleColumn, or with titleHalf set half a glyph to the
+//; right of it. The operand at titleLine is the byte offset of the sprite row.
+DrawTitleGlyph:
+	pha
+	lsr
+	lsr
+	lsr
+	lsr
+	lsr
+	clc
+	adc #>FONT_ADDRESS
+	sta titleSource + 2
+	pla
+	asl
+	asl
+	asl
+	sta titleSource + 1
+
+	ldx titleColumn
+	lda titleColumnLo, x
+	clc
+titleLine:
+	adc #$00
+	sta titleLeft + 1
+	sta titleLeftStore + 1
+	lda titleColumnHi, x
+	adc #$00
+	sta titleLeft + 2
+	sta titleLeftStore + 2
+	lda titleColumnLo + 1, x
+	clc
+	adc titleLine + 1
+	sta titleRight + 1
+	sta titleRightStore + 1
+	lda titleColumnHi + 1, x
+	adc #$00
+	sta titleRight + 2
+	sta titleRightStore + 2
+
+	lda #8
+	sta titleRowsLeft
+	ldy #$00
+!row:
+titleSource:
+	lda $ffff, y
+	ldx titleHalf
+	beq !left+
+
+	//; Half a glyph on: the right four pixels start the next column's byte,
+	//; the left four end this one.
+	sta titleBits
+	asl
+	asl
+	asl
+	asl
+titleRight:
+	ora $ffff
+titleRightStore:
+	sta $ffff
+	lda titleBits
+	lsr
+	lsr
+	lsr
+	lsr
+!left:
+titleLeft:
+	ora $ffff
+titleLeftStore:
+	sta $ffff
+
+	lda titleLeft + 1
+	clc
+	adc #3
+	sta titleLeft + 1
+	sta titleLeftStore + 1
+	lda titleRight + 1
+	clc
+	adc #3
+	sta titleRight + 1
+	sta titleRightStore + 1
+	iny
+	dec titleRowsLeft
+	bne !row-
 	rts
 
 //; =============================================================================
@@ -740,18 +1048,29 @@ tipRowOf:       .fill MAX_BAR_HEIGHT + 1, (HALF_ROWS - 1) - floor(i / 8)
 
 //; The char a bar of height h puts in bar row `row` (0 = top). A cell above the
 //; tip is one the bar has just left; the silent bar keeps its plain pixel row.
+//; A cell the bar fills is solid on every other row and on the rows between
+//; blends into the next colour, which is that cell's background colour (see
+//; InitializeColors for which row has which).
 .function barCell(row, h, mirror) {
-    .var reach = h - ((TOP_SPECTRUM_HEIGHT - 1 - row) * 8)
-    .if (h == 0 && row == TOP_SPECTRUM_HEIGHT - 1) {
+    .var fromCentre = TOP_SPECTRUM_HEIGHT - 1 - row
+    .var reach = h - (fromCentre * 8)
+    .if (h == 0 && fromCentre == 0) {
         .return mirror ? BASELINE_CHAR_MIRROR : BASELINE_CHAR
     }
     .if (reach < 0) {
         .return (mirror ? FLAME_CHAR_MIRROR : FLAME_CHAR) + VACATED_LEVEL
     }
-    .if (reach < 8) {
-        .return (mirror ? BAR_CHAR_MIRROR : BAR_CHAR) + 1 + reach
+    .if (reach < 7) {
+        .return (mirror ? BAR_CHAR_MIRROR : BAR_CHAR) + reach
     }
-    .return (mirror ? BAR_CHAR_MIRROR : BAR_CHAR) + 9
+    .var blend = mirror ? BLEND_CHAR_MIRROR : BLEND_CHAR
+    .var inverse = mirror ? BLEND_INVERSE_CHAR_MIRROR : BLEND_INVERSE_CHAR
+    .if (fromCentre == 0) .return blend | BACKGROUND_1
+    .if (fromCentre == 2) .return inverse | BACKGROUND_1
+    .if (fromCentre == 4) .return inverse | BACKGROUND_2
+    .if (fromCentre == 6) .return blend | BACKGROUND_3
+    .if (fromCentre == 8) .return inverse | BACKGROUND_3
+    .return SOLID_CHAR
 }
 
 barCellMap:
@@ -1067,8 +1386,20 @@ ClearScreen:
 	bpl !loop-
 	rts
 
-//; Bars and flames take their colour from the char row they are on.
+//; Bars and flames take their colour from the char row they are on. Counting
+//; rows from the centre line, the fade's six colours c0-c5 sit on rows
+//; 0, 1, 2-3, 4-6, 7 and 8-11. The background colours are c1, c2 and c4, which
+//; lets each even row of a bar blend into its neighbour: row 0 from c0 to c1,
+//; row 2 from c1 to c2, row 4 from c2 to c3, row 6 from c3 to c4, row 8 from
+//; c4 to c5.
 InitializeColors:
+	lda fireRowColors + HALF_ROWS + 1
+	sta $d022
+	lda fireRowColors + HALF_ROWS + 3
+	sta $d023
+	lda fireRowColors + HALF_ROWS + 7
+	sta $d024
+
 	ldx #NUM_FREQUENCY_BARS - 1
 !loop:
 	.for (var row = 0; row < TOTAL_ROWS; row++) {
@@ -1164,12 +1495,11 @@ frame256Counter:			.byte $00
 * = TEXT_SPRITES_ADDRESS "Text Sprites"
 	.fill BAND_SPRITES * 64, $00
 
+* = TITLE_SPRITES_ADDRESS "Title Sprites"
+	.fill BAND_SPRITES * 64, $00
+
 * = SCREEN_ADDRESS "Screen"
 	.fill $400, $00
-
-* = CHARSET_ADDRESS "Font"
-//; Filled at build time by the web app based on the Font selection
-	.fill $300, $00
 
 * = CHARSET_ADDRESS + (FLAME_CHAR * 8) "Flame Chars"
 	.for (var level = 0; level < 16; level++) {
@@ -1180,25 +1510,28 @@ frame256Counter:			.byte $00
 	}
 
 * = CHARSET_ADDRESS + (BAR_CHAR * 8) "Bar Chars"
-//; BAR_CHAR + 1 + n is a bar's tip: n + 1 solid pixel rows with flames above
-//; them, so that a bar's fire starts on the bar and not at the next cell
-//; boundary. BAR_CHAR + 9 is the solid cell below the tip. The same ten upside
-//; down follow for the lower half, then the silent bar's single pixel row.
-//; Reserved to the end of the bank: the last byte is what the VIC shows in the
-//; opened borders, so it has to stay 0.
-	.fill 8, $00
-	.for (var tip = 0; tip < 8; tip++) {
+//; The tips have flames above their solid rows, so that a bar's fire starts on
+//; the bar and not at the next cell boundary. Reserved to the end of char 63:
+//; its last byte is what the VIC shows in the opened borders, so it has to
+//; stay 0.
+	.for (var tip = 0; tip < 7; tip++) {
 		.fill 8, i >= 7 - tip ? $ff : flameRow(TIP_FLAME_LEVEL, i)
 	}
-	.fill 8, $ff
-	.fill 8, $00
-	.for (var tip = 0; tip < 8; tip++) {
+	.for (var tip = 0; tip < 7; tip++) {
 		.fill 8, i <= tip ? $ff : flameRow(TIP_FLAME_LEVEL, 7 - i)
 	}
 	.fill 8, $ff
+	.fill 8, blendRow(i)
+	.fill 8, blendRow(7 - i)
+	.fill 8, blendRow(i) ^ $ff
+	.fill 8, blendRow(7 - i) ^ $ff
 	.fill 8, i == 7 ? $ff : $00
 	.fill 8, i == 0 ? $ff : $00
-	.fill $800 - ((BASELINE_CHAR_MIRROR + 1) * 8), $00
+	.fill (64 - (BASELINE_CHAR_MIRROR + 1)) * 8, $00
+
+* = FONT_ADDRESS "Font"
+//; Filled at build time by the web app based on the Font selection
+	.fill $300, $00
 
 #endif // !CODE_ONLY
 

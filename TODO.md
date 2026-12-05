@@ -695,8 +695,8 @@ left:
 ## Assembly / players
 - **`SetupStableRaster` is PAL-only** (`SIDPlayers/INC/stablerastersetup.asm`) — writes the PAL `$DC06` latch unconditionally; NTSC exports jitter. Gate the latch on the clock-type byte. [asm — rebuild + NTSC test]
 - **`WithLogo` players are near-clone forks** of their base players — fold behind a `HAS_LOGO` define.
-- **RaistlinMirrorBarsFire leaves an FFT export less room** than RaistlinMirrorBars: it cannot use the `$C000` bank (see `docs/PLAYERS.md`), its code is about twice the size, and its graphics span bank+$2800 to the bank end with two unused 1 KB gaps (bank+$2C00, bank+$3400). Flex-Lundia's FFT bake fits the base player (in `$C000`) and is refused here with "no free RAM for the codebook + index"; JCH-Crystalline's is refused here too (not tried with the base player). Packing sprites, screen and charset into bank+$3000-$3FFF gives 2 KB back, which is not enough for either tune. Making `$C000` usable needs the border's idle fetch moved off bank+$3FFF, for instance with ECM on over the border lines so it reads bank+$39FF; not tried. [asm — rebuild + `scripts/fire-check.js`]
-- **RaistlinMirrorBarsFire shows the first 18 characters of the artist and no song length.** A third text line, or the length in place of the artist when one is known, would need more sprite rows or a second sprite band. [asm]
+- **RaistlinMirrorBarsFire shows the first 24 characters of the artist and no song length.** The clock has the second text line to itself, so a length could go beside it. [asm]
+- **RaistlinMirrorBarsFire's song name has one colour and no outline**, so it is hard to read wherever the fire or the background is close to that colour. An outline needs multicolour sprites, which halve the characters per line to 10. [asm]
 
 ## Memory / relocation — V2.01: full memory configurability
 Goal: every visualizer uses the code-only model, and the exporter can place each

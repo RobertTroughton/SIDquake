@@ -153,14 +153,21 @@ function generateLineGradientMirror(halfHeight, fade) {
 // Generate line gradient colours for the fire visualizer.
 // The fire burns outward from the centre line, so the fade runs the other way
 // to the mirror players: its bright end on the centre rows, its base colour on
-// the outer rows, in equal steps.
+// the outer rows. The rows are not shared out evenly. The player blends a bar's
+// colours on every other row (see InitializeColors in RaistlinMirrorBarsFire.asm),
+// which needs the six steps of the fade on rows 0, 1, 2-3, 4-6, 7 and 8-11,
+// counted from the centre.
+const FIRE_ROW_STEPS = [0, 1, 2, 2, 3, 3, 3, 4, 5, 5, 5, 5];
+
 function generateLineGradientFire(halfHeight, fade) {
     const ramp = normalizeFade(fade);  // bright -> dark
     const result = new Uint8Array(halfHeight * 2);
+    const lastStep = FIRE_ROW_STEPS[FIRE_ROW_STEPS.length - 1];
 
     for (let line = 0; line < halfHeight; line++) {
         const fromCentre = halfHeight - 1 - line;
-        const colour = ramp[Math.min(ramp.length - 1, Math.floor(fromCentre * ramp.length / halfHeight))];
+        const step = FIRE_ROW_STEPS[Math.min(FIRE_ROW_STEPS.length - 1, fromCentre)];
+        const colour = ramp[Math.round(step * (ramp.length - 1) / lastStep)];
         result[line] = colour;
         result[halfHeight * 2 - 1 - line] = colour;
     }

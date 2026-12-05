@@ -6,13 +6,13 @@
     "RaistlinMirrorBarsFireShadow"
   ],
   "base": "0x4000",
-  "size": "0x4000",
+  "size": "0x3D00",
   "segments": [
     {
       "name": "Data Block",
       "addr": "0x4000",
       "size": "0x0100",
-      "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAJCQICCAgKCgcHAQEBAQcHCgoICAICCQkBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAsBAAAAAAAAAAAAAAAJCQkJAggICAoKBwEBBwoKCAgIAgkJCQkBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
     {
       "name": "Logo Sprites",
@@ -25,26 +25,31 @@
       "size": "0x0200"
     },
     {
+      "name": "Title Sprites",
+      "addr": "0x6C00",
+      "size": "0x0200"
+    },
+    {
       "name": "Screen",
       "addr": "0x7000",
       "size": "0x0400"
     },
     {
-      "name": "Font",
-      "addr": "0x7800",
-      "size": "0x0300"
-    },
-    {
       "name": "Flame Chars",
-      "addr": "0x7D00",
+      "addr": "0x7800",
       "size": "0x0100",
       "data": "AAAAAAAAAAAAAAAAiAAiAIgAAACIACIAiAAiAKoAqgCqACIAqkSqAKoAqgCqRKoRqkSqEapVqhGqRKoRqlWqVapVqlWqVapVqlWqVe5Vu1XuVapV7lW7Ve5Vu1X/Vf9V/1W7Vf/d/1X/Vf9V/93/d//d/3f///93/93/d/////8AAAAAAAAAAAAiAIgAAAAAACIAiAAAAIgAqgCqACIAiACqRKoAIgCqEapEqgCqAKoRqlWqEapEqlWqVaoRqkSqVapVqlWqVapVu1XuVapVqlW7Ve5VqlXuVf9V/1W7Ve5V/93/VbtV/3f/3f9V/1X/d////3f/3f//////d//d/w=="
     },
     {
       "name": "Bar Chars",
-      "addr": "0x7F00",
+      "addr": "0x7900",
       "size": "0x0100",
-      "data": "AAAAAAAAAAD/Vf9V/93///9V/1X/3f///1X/Vf//////Vf9V//////9V/////////1X///////////////////////////////////////8AAAAAAAAAAP//3f9V/1X////d/1X/Vf//////Vf9V//////9V/1X/////////Vf////////9V/////////////////////////////////wAAAAAAAAD//wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      "data": "/1X/Vf/d////Vf9V/93///9V/1X//////1X/Vf//////Vf////////9V/////////////////////93/Vf9V////3f9V/1X//////1X/Vf//////Vf9V/////////1X/////////Vf//////////////////////iACqEe5V/3d3/1XuEaoAiHf/Ve4RqgCIiACqEe5V/3cAAAAAAAAA//8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "name": "Font",
+      "addr": "0x7A00",
+      "size": "0x0300"
     }
   ]
 }
