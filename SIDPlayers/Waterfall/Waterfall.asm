@@ -235,11 +235,6 @@ heightToColor:
 	.return VIC_BANK_ADDRESS + wfRowOffsets.get(mod(row, WF_RING_ROWS))
 }
 
-//; Where the trail changes on its way up, in raster lines above WF_BOTTOM.
-.const WF_COOL_AT_1						= 46
-.const WF_COOL_AT_2						= 66
-.const WF_THIN_AT						= 78
-
 //; =============================================================================
 //; INCLUDES
 //; =============================================================================
@@ -920,12 +915,12 @@ InitWaterfall:
 	bne !blank-
 	rts
 
-defaultHeatColors: .byte $06, $04, $0a
+defaultHeatColors: .byte $0b, $0c, $0f
 
 //; Scrolls the waterfall one line: erases the line that leaves the top of the
-//; window, draws the new line at the bottom from the bar heights, and changes
-//; the lines that cross the cooling points. Called once a frame from
-//; MusicFrameHandler, below the picture and with interrupts off.
+//; window and draws the new line at the bottom from the bar heights. Called
+//; once a frame from MusicFrameHandler, below the picture and with interrupts
+//; off.
 AdvanceWaterfall:
 	ldx wfRingTop
 	ldy wfPhase
@@ -968,53 +963,13 @@ AdvanceWaterfall:
 	jsr RingStoreLine
 !drawn:
 
-	CoolWaterfallAt(WF_COOL_AT_1, coolTable, coolTable)
-	CoolWaterfallAt(WF_COOL_AT_2, coolTable, coolTable)
-	CoolWaterfallAt(WF_THIN_AT, thinTable0, thinTable1)
-
 	lda wfNewTop
 	sta wfRingTop
 	lda wfNewPhase
 	sta wfPhase
 	rts
 
-//; Maps the line `above` raster lines over WF_BOTTOM through one of two
-//; tables, by which of a slice's two lit lines it is.
-.macro CoolWaterfallAt(above, table0, table1) {
-	.var distance = WF_HEIGHT - 1 - above			//; raster lines below WF_TOP
-	.var row = floor(distance / WF_SPRITE_LINES)
-	.var line = mod(distance, WF_SPRITE_LINES)
-	ldx #row
-	lda wfNewPhase
-	clc
-	adc #line
-	cmp #WF_SPRITE_LINES
-	bcc !sameRow+
-	sbc #WF_SPRITE_LINES
-	inx
-!sameRow:
-	tay
-	lda wfLineKind, y
-	bmi !skip+
-	beq !firstLine+
-	lda #>table1
-	bne !table+
-!firstLine:
-	lda #>table0
-!table:
-	sta wfMapTablePage
-	txa
-	clc
-	adc wfNewTop
-	tax
-	lda wfRowPages, x
-	ldx wfLineOffset, y
-	ldy wfMapTablePage
-	jsr RingMapLine
-!skip:
-}
-
-//; The three line routines take the ring row's page in A and the line's byte
+//; The two line routines take the ring row's page in A and the line's byte
 //; offset within a sprite (line * 3) in X, and patch that page into their
 //; own operands: sprites 0-3 of a row are in its first page, 4-6 in its second.
 
@@ -1054,35 +1009,6 @@ RingStoreCopies:
 			sta wfRowAddress(0) + (sprite * 64) + byte, x
 		}
 	}
-	rts
-
-//; Maps one line of a ring row through the page-aligned table whose page is in Y.
-RingMapLine:
-	.for (var sprite = 0; sprite < 4; sprite++) {
-		sta RingMapSprites + (sprite * 9) + 2
-		sta RingMapSprites + (sprite * 9) + 8
-	}
-	clc
-	adc #$01
-	.for (var sprite = 4; sprite < WF_SPRITES; sprite++) {
-		sta RingMapSprites + (sprite * 9) + 2
-		sta RingMapSprites + (sprite * 9) + 8
-	}
-	tya
-	.for (var sprite = 0; sprite < WF_SPRITES; sprite++) {
-		sta RingMapSprites + (sprite * 9) + 5
-	}
-	lda #$03
-	sta wfMapBytesLeft
-RingMapSprites:
-	.for (var sprite = 0; sprite < WF_SPRITES; sprite++) {
-		ldy wfRowAddress(0) + (sprite * 64), x
-		lda coolTable, y
-		sta wfRowAddress(0) + (sprite * 64), x
-	}
-	inx
-	dec wfMapBytesLeft
-	bne RingMapSprites
 	rts
 
 //; One sprite line from the bar heights: a nibble (two 4px-wide multicolour
@@ -1265,8 +1191,6 @@ wfBuffer:					.byte $00		//; screen pair on show this frame
 wfD018A:					.byte D018_VALUE_A0
 wfD018B:					.byte D018_VALUE_B0
 wfMidColor:					.byte $00
-wfMapTablePage:				.byte $00
-wfMapBytesLeft:				.byte $00
 wfLineBuffer:				.fill WF_SPRITES * 3, $00
 
 //; Per ring row, twice over so "top + display row" needs no wrap.
@@ -1278,18 +1202,16 @@ wfRowPointers:				.fill WF_RING_ROWS * 2, (wfRowAddress(i) & $3fff) / 64
 wfLineKind:					.fill WF_SPRITE_LINES, mod(i, 3) == 2 ? $ff : mod(i, 3)
 wfLineOffset:				.fill WF_SPRITE_LINES, i * 3
 
-//; Heat: a bar's height picks one of seven 2x2 patterns of multicolour pixels,
-//; each pixel off (0) or one of three colours, coolest (1) to hottest (3). The
-//; pixel value is the sprite's bit pair, so cooling a pixel is subtracting 1.
+//; Heat: a bar's height picks one of three colours, coolest (1) to hottest (3),
+//; or none (0). The value is the sprite's bit pair. A bar is two multicolour
+//; pixels wide and lights one of them on each of a slice's two lines, the
+//; other way round on the second, so the trail is a checkerboard.
 .var heatPatterns = List().add(
 	List().add(0, 0,  0, 0),
 	List().add(1, 0,  0, 1),
-	List().add(1, 1,  1, 1),
-	List().add(2, 1,  1, 2),
-	List().add(2, 2,  2, 2),
-	List().add(3, 2,  2, 3),
-	List().add(3, 3,  3, 3))
-.var heatThresholds = List().add(1, 5, 12, 22, 34, 46)
+	List().add(2, 0,  0, 2),
+	List().add(3, 0,  0, 3))
+.var heatThresholds = List().add(1, 16, 38)
 .function heatLevel(height) {
 	.var level = 0
 	.for (var i = 0; i < heatThresholds.size(); i++) {
@@ -1306,21 +1228,6 @@ heatHigh0:					.fill MAX_BAR_HEIGHT + 1, heatNibble(i, 0) * 16
 heatLow0:					.fill MAX_BAR_HEIGHT + 1, heatNibble(i, 0)
 heatHigh1:					.fill MAX_BAR_HEIGHT + 1, heatNibble(i, 1) * 16
 heatLow1:					.fill MAX_BAR_HEIGHT + 1, heatNibble(i, 1)
-
-//; Byte -> byte maps for RingMapLine, page aligned (it patches only the page).
-.function coolByte(value) {
-	.var result = 0
-	.for (var pixel = 0; pixel < 4; pixel++) {
-		.var heat = (value >> (pixel * 2)) & 3
-		.if (heat > 0) .eval result = result | ((heat - 1) << (pixel * 2))
-	}
-	.return result
-}
-
-.align $100
-coolTable:					.fill 256, coolByte(i)				//; every pixel one step cooler
-thinTable0:					.fill 256, i & %11001100			//; every other pixel off,
-thinTable1:					.fill 256, i & %00110011			//; staggered between a slice's two lines
 
 //; =============================================================================
 //; DATA SECTION - Display Mapping

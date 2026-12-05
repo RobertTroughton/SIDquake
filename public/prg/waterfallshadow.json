@@ -299,23 +299,23 @@
     },
     {
       "id": "heatCoolColor",
-      "label": "Waterfall Colour (old)",
+      "label": "Waterfall Colour (low)",
       "type": "colorPicker",
-      "default": 6,
+      "default": 11,
       "dataField": "heatCoolColorAddress"
     },
     {
       "id": "heatMidColor",
       "label": "Waterfall Colour (mid)",
       "type": "colorPicker",
-      "default": 4,
+      "default": 12,
       "dataField": "heatMidColorAddress"
     },
     {
       "id": "heatHotColor",
-      "label": "Waterfall Colour (new)",
+      "label": "Waterfall Colour (high)",
       "type": "colorPicker",
-      "default": 10,
+      "default": 15,
       "dataField": "heatHotColorAddress"
     },
     {

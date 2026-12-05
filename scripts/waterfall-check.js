@@ -42,8 +42,8 @@ const { exportPRG, romDir } = require('./lib/seam-lib.js');
 // From SIDPlayers/Waterfall/Waterfall.asm.
 const FRAME_LINE = 251;         // MUSIC_SYNC_LINE
 const SEAM_LINE = 138;          // last line of the logo, under the curtain
-const BAND_TOP = 173;           // below the line where the trail is thinned
-const BAND_BOTTOM = 183;        // above the line where the trail first cools
+const BAND_TOP = 167;           // just inside the top of the waterfall's window
+const BAND_BOTTOM = 186;        // the bars' top character row starts on the next line
 const SCREEN_LEFT = 24;         // sprite X of the display window's first pixel
 
 // Where raster line 0 and sprite X 0 fall in a VICE screenshot, by its size.
