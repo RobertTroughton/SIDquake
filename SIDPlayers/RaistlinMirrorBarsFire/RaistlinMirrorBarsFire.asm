@@ -9,7 +9,7 @@
 //; VICBANK + $2800-$29FF : Logo sprites (8 x 64 bytes, a 192x21 picture)
 //; VICBANK + $3800-$3AFF : Text font (1x1, read by the CPU only)
 //; VICBANK + $3D00-$3DFF : Flame chars
-//; VICBANK + $3F00-$3F9F : Bar chars
+//; VICBANK + $3F00-$3FAF : Bar chars
 
 //; Real-time
 //; VICBANK + $2800-$29FF : Logo sprites
@@ -165,6 +165,11 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 .const FLAME_CELL_GRADIENT				= 3.0
 //; Density of the flames drawn into the empty rows of a bar's tip char.
 .const TIP_FLAME_LEVEL					= 13
+//; The baked FFT data keeps every band that carries signal near full height,
+//; which leaves the flames no room. Its heights go through a curve first:
+//; height * FFT_HEIGHT_SCALE * (height / max) ^ (FFT_HEIGHT_GAMMA - 1).
+.const FFT_HEIGHT_SCALE					= 0.85
+.const FFT_HEIGHT_GAMMA					= 2.5
 
 //; The two sprite bands: 8 unexpanded sprites side by side, centred, one row
 //; above the screen (the logo) and one below it (the text).
@@ -230,7 +235,6 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 #if !SPECTROMETER_BAKED
 .import source "../INC/freqtable.asm"
 #endif
-.import source "../INC/barstyles.asm"
 .import source "../INC/linkedwitheffect.asm"
 //; Live players wrap the clock at the loop point (baked players reset on the
 //; stream wrap instead) - see INC/timer.asm.
@@ -274,6 +278,12 @@ logoSpriteColors:                       // $98-$9F: colour of each logo sprite, 
 //; =============================================================================
 
 previousHeights:            .fill NUM_FREQUENCY_BARS, 0
+#if SPECTROMETER_BAKED
+shownHeights:               .fill NUM_FREQUENCY_BARS, 0
+fftHeightCurve:             .fill MAX_BAR_HEIGHT + 1, round(MAX_BAR_HEIGHT * FFT_HEIGHT_SCALE * pow(i / MAX_BAR_HEIGHT, FFT_HEIGHT_GAMMA))
+#else
+.label shownHeights = smoothedHeights
+#endif
 
 //; Set by the clock (TimerPlot) when timerChars changed; cleared when drawn.
 timerDirty:                 .byte $00
@@ -302,8 +312,6 @@ Initialize:
 	jsr NMIFix
 
 	jsr InitializeVIC
-	//; Bar style character data is injected at build time by the web app
-	jsr InitTipChars
 	jsr ClearScreen
 	jsr InitializeColors
 	jsr DrawTextSprites
@@ -396,6 +404,9 @@ MainLoop:
     jsr CheckKeyboard
 
 	jsr ApplySmoothing
+#if SPECTROMETER_BAKED
+	jsr ShapeHeights
+#endif
 
 	jsr RenderBars
 
@@ -766,7 +777,7 @@ RenderBars:
 	bpl !column+
 	rts
 !column:
-	lda smoothedHeights, y
+	lda shownHeights, y
 	cmp previousHeights, y
 	beq !loop-
 
@@ -894,7 +905,7 @@ FireStep:
 	and #FIRE_SEED_NOISE
 	sta fireNoise
 
-	ldx smoothedHeights, y
+	ldx shownHeights, y
 	lda tipRowOf, x
 	sta fireTip
 	lda seedTable, x
@@ -1070,31 +1081,18 @@ InitializeColors:
 !done:
 	rts
 
-//; The bar chars arrive as the web app injected them: BAR_CHAR + 1 + n is the
-//; tip with n + 1 pixel rows of bar and nothing above. Keep the one-row tip as
-//; the silent bar's char, then fill the empty rows of every tip with flames, so
-//; that a bar's fire starts on the bar and not at the next cell boundary.
-InitTipChars:
-	ldx #7
+#if SPECTROMETER_BAKED
+//; Put this frame's bar heights through the FFT curve.
+ShapeHeights:
+	ldy #NUM_FREQUENCY_BARS - 1
 !loop:
-	lda CHARSET_ADDRESS + ((BAR_CHAR + 1) * 8), x
-	sta CHARSET_ADDRESS + (BASELINE_CHAR * 8), x
-	lda CHARSET_ADDRESS + ((BAR_CHAR_MIRROR + 1) * 8), x
-	sta CHARSET_ADDRESS + (BASELINE_CHAR_MIRROR * 8), x
-	dex
+	ldx smoothedHeights, y
+	lda fftHeightCurve, x
+	sta shownHeights, y
+	dey
 	bpl !loop-
-
-	.for (var tip = 0; tip < 7; tip++) {
-		.for (var row = 0; row < 7 - tip; row++) {
-			lda CHARSET_ADDRESS + ((BAR_CHAR + 1 + tip) * 8) + row
-			ora #flameRow(TIP_FLAME_LEVEL, row)
-			sta CHARSET_ADDRESS + ((BAR_CHAR + 1 + tip) * 8) + row
-			lda CHARSET_ADDRESS + ((BAR_CHAR_MIRROR + 1 + tip) * 8) + (7 - row)
-			ora #flameRow(TIP_FLAME_LEVEL, row)
-			sta CHARSET_ADDRESS + ((BAR_CHAR_MIRROR + 1 + tip) * 8) + (7 - row)
-		}
-	}
 	rts
+#endif
 
 SetupMusic:
 
@@ -1182,10 +1180,25 @@ frame256Counter:			.byte $00
 	}
 
 * = CHARSET_ADDRESS + (BAR_CHAR * 8) "Bar Chars"
-//; Filled at build time by the web app based on BarStyle selection. Reserved to
-//; the end of the bank: the two baseline chars follow the bar chars, and the
-//; last byte is what the VIC shows in the opened borders, so it has to stay 0.
-	.fill $800 - (BAR_CHAR * 8), $00
+//; BAR_CHAR + 1 + n is a bar's tip: n + 1 solid pixel rows with flames above
+//; them, so that a bar's fire starts on the bar and not at the next cell
+//; boundary. BAR_CHAR + 9 is the solid cell below the tip. The same ten upside
+//; down follow for the lower half, then the silent bar's single pixel row.
+//; Reserved to the end of the bank: the last byte is what the VIC shows in the
+//; opened borders, so it has to stay 0.
+	.fill 8, $00
+	.for (var tip = 0; tip < 8; tip++) {
+		.fill 8, i >= 7 - tip ? $ff : flameRow(TIP_FLAME_LEVEL, i)
+	}
+	.fill 8, $ff
+	.fill 8, $00
+	.for (var tip = 0; tip < 8; tip++) {
+		.fill 8, i <= tip ? $ff : flameRow(TIP_FLAME_LEVEL, 7 - i)
+	}
+	.fill 8, $ff
+	.fill 8, i == 7 ? $ff : $00
+	.fill 8, i == 0 ? $ff : $00
+	.fill $800 - ((BASELINE_CHAR_MIRROR + 1) * 8), $00
 
 #endif // !CODE_ONLY
 

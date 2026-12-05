@@ -43,7 +43,8 @@
     {
       "name": "Bar Chars",
       "addr": "0x7F00",
-      "size": "0x0100"
+      "size": "0x0100",
+      "data": "AAAAAAAAAAD/Vf9V/93///9V/1X/3f///1X/Vf//////Vf9V//////9V/////////1X///////////////////////////////////////8AAAAAAAAAAP//3f9V/1X////d/1X/Vf//////Vf9V//////9V/1X/////////Vf////////9V/////////////////////////////////wAAAAAAAAD//wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     }
   ]
 }

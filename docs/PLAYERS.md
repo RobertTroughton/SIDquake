@@ -188,7 +188,16 @@ shadow and FFT exports reach the cap.
 **Charset.** The injected 1x1 font sits in chars 0-95 and is only read by the
 CPU (the screen never shows text). The flame set is 16 densities at
 `FLAME_CHAR`, with the same 16 upside down 16 codes later, so `ora #$10` turns
-a flame char into its mirror. Bar chars follow the RaistlinMirrorBars layout.
+a flame char into its mirror. The bar chars are part of the player, not a
+selectable bar style: a bar is a solid block the full width of its column, and
+its tip char carries flame dither in the pixel rows above the bar, so bars and
+flames read as one shape.
+
+**FFT heights.** The baked FFT data keeps every band that carries signal near
+full height, which fills the screen and leaves the flames no room. The FFT
+variant passes each height through `fftHeightCurve` (`FFT_HEIGHT_SCALE`,
+`FFT_HEIGHT_GAMMA`) before drawing; realtime and shadow heights are used as
+they come.
 
 `scripts/fire-check.js` runs an export in VICE and measures the borders, both
 bands, the mirror and the flames. See
