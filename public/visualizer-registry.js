@@ -90,9 +90,11 @@ const VISUALIZERS = [
     },
     {
         id: 'RaistlinMirrorBarsFire',
+        // Built and exportable, but not offered: see hideParked below.
+        parked: true,
         name: 'Mirrored bars on fire',
         sceneName: 'Raistlin Mirror Bars Fire',
-        description: 'Bars growing both ways with flames rising off them, a logo in the top border and the song details in the bottom one.',
+        description: 'Bars growing both ways with flames rising off them, the artist in the top border and the clock in the bottom one.',
         preview: 'prg/raistlinmirrorbarsfire.png',
         config: 'prg/raistlinmirrorbarsfire.json'
     },
@@ -218,6 +220,17 @@ const VISUALIZERS = [
                 }
             }
         }
+    }
+})();
+
+// A parked visualizer ships with the site but has no card, so nobody can pick
+// it. Opening the page with ?parked in the address shows it again, which is how
+// its own checks reach it (scripts/lib/seam-lib.js).
+(function hideParked() {
+    const shown = typeof location !== 'undefined' && new URLSearchParams(location.search).has('parked');
+    if (shown) return;
+    for (const v of VISUALIZERS) {
+        if (v.parked) v.hidden = true;
     }
 })();
 

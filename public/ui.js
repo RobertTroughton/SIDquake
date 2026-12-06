@@ -2512,7 +2512,8 @@ class UIController {
         if (recipe.player && recipe.player.card) {
             const card = (typeof VISUALIZERS !== 'undefined')
                 && VISUALIZERS.find(v => v.id === recipe.player.card);
-            if (card) {
+            // A parked visualizer has no card, so a recipe cannot pick it either.
+            if (card && !(card.parked && card.hidden)) {
                 this._lastDataSource = recipe.player.dataSource || this._lastDataSource;
                 await this.selectVisualizer(card);
             }

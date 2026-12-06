@@ -67,7 +67,8 @@ async function exportPRG(opts) {
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
 
-    await page.goto(base, { waitUntil: 'load' });
+    // ?parked: the page then also offers the visualizers the registry parks.
+    await page.goto(base + '?parked', { waitUntil: 'load' });
     await page.waitForFunction(() => window.uiController, null, { timeout: 60000 });
 
     const sid = fs.readFileSync(path.join(SIDS, opts.sid));

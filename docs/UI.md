@@ -48,6 +48,10 @@ The page-level controllers. Layout rules for small screens and touch are in
 **`visualizer-registry.js`** - Template catalog
 - Static list of 9 visualizer types with name, description, preview image path
 - Each references a config JSON in `public/prg/<VisualizerName>/`
+- An entry with `parked: true` ships but gets no card, and a shared recipe
+  cannot select it. Opening the page with `?parked` in the address offers it
+  again; `scripts/lib/seam-lib.js` always does, so a parked player's checks
+  still run
 
 **`visualizer-configs.js`** - Config loader
 - `VisualizerConfig`: Fetches and caches JSON configs per visualizer

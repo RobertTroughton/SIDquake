@@ -137,6 +137,10 @@ above and below the bars, the artist in the top border, the song name in
 large text over the fire, and the clock in the bottom border. It
 ships in all three bar-data methods.
 
+It is parked: `visualizer-registry.js` marks it `parked`, so the site builds
+and carries it but offers no card for it. Open the site with `?parked` in the
+address to use it.
+
 **Screen.** One screen buffer of 24 char rows, 12 above the centre line and 12
 below. A bar is at most 9 rows tall, so each half keeps 3 rows that only flames
 reach. `$d011` YSCROLL is 7, which centres the 24 rows in the window. Colour RAM
