@@ -257,7 +257,7 @@ class StudioModal {
 
         const textareaIds = new Set(options.filter(o => o.type === 'textarea').map(o => o.id));
         const barStyleIds = new Set(['barStyle']);
-        const colorIds = new Set(['colorEffect', 'colorFade', 'barColumns', 'waveColors']);
+        const colorIds = new Set(['colorEffect', 'colorFade', 'colorFadeSplit', 'barColumns', 'waveColors']);
         const dependsOn = (o, ids) => o.showWhen && Object.keys(o.showWhen).some(k => ids.has(k));
 
         const scroller = [], barStyle = [], color = [], text = [];

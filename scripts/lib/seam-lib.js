@@ -50,7 +50,11 @@ function serve() {
     return new Promise((resolve) => server.listen(0, () => resolve(server)));
 }
 
-/** Drive the page: load a SID, pick a visualizer, drop a logo, export the .prg. */
+/**
+ * Drive the page: load a SID, pick a visualizer, drop a logo, export the .prg.
+ * opts.options sets visualizer options first, as { optionId: value }; a palette
+ * takes its colours comma-separated.
+ */
 async function exportPRG(opts) {
     const { chromium } = require('playwright');
     const server = await serve();
@@ -114,6 +118,24 @@ async function exportPRG(opts) {
         }
         console.log('  method ' + opts.method);
         await page.waitForTimeout(1500);
+    }
+
+    if (opts.options) {
+        const missing = await page.evaluate((values) => {
+            const absent = [];
+            for (const [id, value] of Object.entries(values)) {
+                const el = document.getElementById(id);
+                if (!el) { absent.push(id); continue; }
+                el.value = String(value);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            return absent;
+        }, opts.options);
+        if (missing.length) {
+            await browser.close(); server.close();
+            throw new Error('no such option on the page: ' + missing.join(', '));
+        }
     }
 
     if (opts.logo) {

@@ -110,9 +110,12 @@ the top and bottom borders. A `$d011` write that lands late closes a border
 over the clock or the artist for a frame. The script renders a set of frames
 and checks that the artist and the clock are in the borders and centred, that
 nothing else is drawn there, that the song name is drawn over the fire and
-does not move, that the lower half of the screen mirrors the upper half outside the song
-name's lines, that the clock moves and that flames reach the rows above the
-tallest bar. It takes
+does not move, that the lower half of the screen mirrors the upper half
+outside the song name's lines, that the clock moves and that flames reach the rows above the
+tallest bar. With `--lower=<six colours>` it exports with a second fade for
+the lower half and also checks that no colour of one half shows in the other
+on the lines around the centre, where the player changes its background
+colours. It takes
 `--method`, `--sid`, `--frames` and `--keep`. The default tune is multi-speed,
 which puts a second play call in the middle of every frame; the shadow method
 only takes single-speed tunes, so give it `--sid`. Run it after touching the

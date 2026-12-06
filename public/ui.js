@@ -3699,6 +3699,11 @@ class UIController {
             if (grid) grid.addEventListener('click', () => this.updateFontPreview(configId, fontType));
         });
 
+        // A plain select can be what another option's showWhen looks at.
+        panel.querySelectorAll('select.select-input').forEach(select => {
+            select.addEventListener('change', () => this.updateConditionalVisibility());
+        });
+
         this.updateConditionalVisibility();
 
         // Textarea load/save handlers

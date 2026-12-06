@@ -281,6 +281,13 @@ fireRowColors:                          // $80-$97: colour of each char row, top
 .const TOP_BORDER_LINE = 4
 //; Between the artist and the song name: the sprites become the title band.
 .const TITLE_BAND_LINE = 100
+//; The last raster line of the upper half. The background colours the blend
+//; chars use change to the lower half's on it or on the line after: on those
+//; two lines no cell shows a background colour (see blendRow), so the change
+//; needs no cycle timing. The event is armed CENTRE_SPLIT_LEAD lines early,
+//; which covers the longest the dispatcher can be held off, and waits.
+.const CENTRE_SPLIT_LINE = 150
+.const CENTRE_SPLIT_LEAD = 2
 
 .import source "../INC/common.asm"
 .import source "../INC/keyboard.asm"
@@ -324,9 +331,12 @@ fireRowColors:                          // $80-$97: colour of each char row, top
     .return bits
 }
 
-//; One pixel row of the blend char: the same dither, from nearly all ink on
-//; the cell's bottom row to nearly none on its top row.
+//; One pixel row of the blend char: the same dither, from all ink on the
+//; cell's bottom row to nearly none on its top row. With the bottom row all
+//; ink, the centre row's cells show no background colour on the pixel row at
+//; the centre line.
 .function blendRow(y) {
+    .if (y == 7) .return $ff
     .var bits = 0
     .for (var x = 0; x < 8; x++) {
         .var threshold = (flameDither.get(((y & 3) * 4) + (x & 3)) + 0.5) / 16
@@ -540,10 +550,12 @@ InitializeVIC:
 
 //; =============================================================================
 //; INTERRUPT HANDLERS (see INC/multicallirq.asm for the shared scheduler)
-//; Three raster events per frame: the frame call at MUSIC_SYNC_LINE, which
+//; Four raster events per frame: the frame call at MUSIC_SYNC_LINE, which
 //; opens the bottom border and turns the sprites into the clock, the event
-//; at TOP_BORDER_LINE, which turns them into the artist, and the one at
-//; TITLE_BAND_LINE, which turns them into the song name. All are "urgent": they
+//; at TOP_BORDER_LINE, which turns them into the artist, the one at
+//; TITLE_BAND_LINE, which turns them into the song name, and the one before
+//; CENTRE_SPLIT_LINE, which changes the background colours from the upper
+//; half's to the lower half's. All are "urgent": they
 //; may interrupt a music call, flip the VIC registers and return.
 //; =============================================================================
 
@@ -565,6 +577,7 @@ TopBorderHandler:
 	sta $d011
 
 	jsr SetNameSprites
+	jsr SetUpperBackgrounds
 
 	//; The clock sprites were last shown some thirty lines ago and are not due
 	//; again until the bottom border: the one time the clock can be redrawn in
@@ -580,8 +593,31 @@ TopBorderHandler:
 TitleBandHandler:
 	jsr SetTitleSprites
 
+	SetNextRasterEvent(CENTRE_SPLIT_LINE - CENTRE_SPLIT_LEAD, CentreSplitHandler)
+	jmp ExitIRQ
+
+CentreSplitHandler:
+	ldx fireRowColors + HALF_ROWS + 1
+	WaitUntilRasterLine(CENTRE_SPLIT_LINE)
+	stx $d022
+	lda fireRowColors + HALF_ROWS + 3
+	sta $d023
+	lda fireRowColors + HALF_ROWS + 7
+	sta $d024
+
 	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
 	jmp ExitIRQ
+
+//; The colours the upper half's blend chars dither into: those of its rows 1,
+//; 3 and 7 from the centre line. CentreSplitHandler has the lower half's.
+SetUpperBackgrounds:
+	lda fireRowColors + HALF_ROWS - 2
+	sta $d022
+	lda fireRowColors + HALF_ROWS - 4
+	sta $d023
+	lda fireRowColors + HALF_ROWS - 8
+	sta $d024
+	rts
 
 //; The analysis play must stay inside the CIA-masked music section: it runs a
 //; throwaway SIDPlay under Backup/RestoreSIDMemory, and a nested real call in
@@ -1137,7 +1173,7 @@ tipRowOf:       .fill MAX_BAR_HEIGHT + 1, (HALF_ROWS - 1) - floor(i / 8)
 //; tip is one the bar has just left; the silent bar keeps its plain pixel row.
 //; A cell the bar fills is solid on every other row and on the rows between
 //; blends into the next colour, which is that cell's background colour (see
-//; InitializeColors for which row has which).
+//; SetUpperBackgrounds for which row has which).
 .function barCell(row, h, mirror) {
     .var fromCentre = TOP_SPECTRUM_HEIGHT - 1 - row
     .var reach = h - (fromCentre * 8)
@@ -1171,7 +1207,7 @@ barCellMapMirror:
 
 .const BAR_ROW_BYTES = 12
 //; The centre row's two cells also take their ink from centreInk.
-.const CENTRE_INK_BYTES = 9
+.const CENTRE_INK_BYTES = 12
 
 //; Draw the bars that changed, in both halves. A bar whose tip is still in the
 //; same cell has only that cell redrawn. One whose tip moved to another row is
@@ -1229,6 +1265,7 @@ BarRows:
 	}
 	lda centreInk, x
 	sta $d800 + ((HALF_ROWS - 1) * 40), y
+	lda centreInkLower, x
 	sta $d800 + (HALF_ROWS * 40), y
 	jmp !loop-
 	.errorif (* - BarRows) != (TOP_SPECTRUM_HEIGHT * BAR_ROW_BYTES) + CENTRE_INK_BYTES + 3, "BAR_ROW_BYTES does not match the unrolled bar rows"
@@ -1244,6 +1281,7 @@ BarTipRows:
 		.if (row == TOP_SPECTRUM_HEIGHT - 1) {
 			lda centreInk, x
 			sta $d800 + ((HALF_ROWS - 1) * 40), y
+			lda centreInkLower, x
 			sta $d800 + (HALF_ROWS * 40), y
 		}
 		jmp !loop-
@@ -1255,9 +1293,10 @@ barOldHeight:   .byte $00
 //; Ink of the centre row's cells by bar height: the row's own colour under a
 //; bar that fills the cell, the next row's colour under a shorter one, so that
 //; a bar that ends in the centre row ends in the colour the taller bars beside
-//; it blend into. Filled by InitializeColors.
+//; it blend into. One table for each half. Filled by InitializeColors.
 .const CENTRE_FULL_HEIGHT = 7
 centreInk:      .fill MAX_BAR_HEIGHT + 1, 0
+centreInkLower: .fill MAX_BAR_HEIGHT + 1, 0
 
 //; Where to enter the rows above, by the height whose tip row to start at.
 .function barTipRow(h) {
@@ -1568,25 +1607,26 @@ ClearScreen:
 //; row 2 from c1 to c2, row 4 from c2 to c3, row 6 from c3 to c4, row 8 from
 //; c4 to c5.
 InitializeColors:
-	lda fireRowColors + HALF_ROWS + 1
-	sta $d022
-	lda fireRowColors + HALF_ROWS + 3
-	sta $d023
-	lda fireRowColors + HALF_ROWS + 7
-	sta $d024
+	jsr SetUpperBackgrounds
 
 	ldx #MAX_BAR_HEIGHT
 !ink:
-	lda fireRowColors + HALF_ROWS
+	lda fireRowColors + HALF_ROWS - 1
+	ldy fireRowColors + HALF_ROWS
 	cpx #CENTRE_FULL_HEIGHT
 	bcs !full+
-	lda fireRowColors + HALF_ROWS + 1
+	lda fireRowColors + HALF_ROWS - 2
+	ldy fireRowColors + HALF_ROWS + 1
 !full:
 	sta centreInk, x
+	tya
+	sta centreInkLower, x
 	dex
 	bne !ink-
-	lda fireRowColors + HALF_ROWS
+	lda fireRowColors + HALF_ROWS - 1
 	sta centreInk
+	lda fireRowColors + HALF_ROWS
+	sta centreInkLower
 
 	ldx #NUM_FREQUENCY_BARS - 1
 !loop:

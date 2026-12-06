@@ -10,7 +10,9 @@ The page-level controllers. Layout rules for small screens and touch are in
   the page, player and scan over to it; a rejected file leaves the previous
   tune loaded
 - Header display and metadata editing
-- Visualizer grid with selection; renders option controls into Studio tabs
+- Visualizer grid with selection; renders option controls into Studio tabs.
+  An option's `showWhen` is re-evaluated when a select, an effect grid or a
+  textarea it can depend on changes (`updateConditionalVisibility`)
 - The landing card's only route to an export is "Open the Studio"; a tune the
   live bar methods cannot see is warned about on the Method panel
   (`renderVuNotes`)

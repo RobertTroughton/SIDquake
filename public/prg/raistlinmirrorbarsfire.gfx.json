@@ -44,7 +44,7 @@
       "name": "Bar Chars",
       "addr": "0x7900",
       "size": "0x0100",
-      "data": "iACqVe5V//+qRKpV/93//6pVqlX/////qlW7Vf/////uVf/////////d/////////////////////1XuVaoAiP//3f9VqkSq/////1WqVar/////VbtVqv///////1Xu////////3f//////////////////////iACqEe5V/3d3/1XuEaoAiHf/Ve4RqgCIiACqEe5V/3cAAAAAAAAA//8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      "data": "iACqVe5V//+qRKpV/93//6pVqlX/////qlW7Vf/////uVf/////////d/////////////////////1XuVaoAiP//3f9VqkSq/////1WqVar/////VbtVqv///////1Xu////////3f//////////////////////iACqEe5V/////1XuEaoAiHf/Ve4RqgAAAACqEe5V/3cAAAAAAAAA//8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
     {
       "name": "Font",

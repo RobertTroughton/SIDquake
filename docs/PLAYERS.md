@@ -141,7 +141,8 @@ ships in all three bar-data methods.
 below. A bar is at most 9 rows tall, so each half keeps 3 rows that only flames
 reach. `$d011` YSCROLL is 7, which centres the 24 rows in the window. Colour RAM
 is written once at start-up from `fireRowColors` in the data block, one colour
-per row, bright at the centre and dark at the outer edge. Nothing writes colour
+per row, bright at the centre and dark at the outer edge. The block has all 24
+rows, so the lower half can have other colours than the upper one. Nothing writes colour
 RAM after that: a flame changes shade by rising into the next row.
 
 **Colour blends.** The screen is in extended colour mode, where the top two
@@ -149,8 +150,8 @@ bits of a screen code pick one of four background colours for the cell. That
 lets a cell dither between two fire colours and not only against black.
 Counting rows from the centre line, the fade's six colours c0-c5 sit on rows
 0, 1, 2-3, 4-6, 7 and 8-11 (`generateLineGradientFire()` in
-`public/color-palettes-data.js` lays them out), and `InitializeColors` puts
-c1, c2 and c4 in `$d022`-`$d024`. A cell a bar fills is solid on odd rows and a
+`public/color-palettes-data.js` lays them out), and c1, c2 and c4 go in
+`$d022`-`$d024`. A cell a bar fills is solid on odd rows and a
 dither between two neighbouring colours on even rows (`barCell()`), so a bar
 runs from c0 at the centre line to c5 at its top without a hard edge and the
 brightest colour only shows as a dither on the centre row. Flames and bar tips
@@ -162,6 +163,19 @@ to fill that row's cell would be a block of c0 on black, so `RenderBars` also
 writes the cell's ink from `centreInk`: c1 under a bar that ends in the cell,
 c0 under one that fills it. A short bar then ends in the colour the taller bars
 beside it blend into, and c0 only ever shows over c1.
+
+**Two fades.** The Lower Half option gives the lower half a fade of its own
+(`colorFadeSplit`, `colorFadeLower`; the exporter then fills the lower 12 rows
+of `fireRowColors` from it). Colour RAM and `centreInk` / `centreInkLower` are
+per half already. The three background colours are per frame, so they change
+at the centre line: `TopBorderHandler` writes the upper half's
+(`SetUpperBackgrounds`) and `CentreSplitHandler` the lower half's, every
+frame, whether or not the fades differ. Only `$d022` is in use on both sides of
+the centre line. The blend char is all ink on its two pixel rows nearest that
+line, so for four raster lines no cell shows `$d022`, and the write needs no
+cycle timing: the event is armed two lines early and waits for
+`CENTRE_SPLIT_LINE`. `$d023` and `$d024` are next used several char rows
+further down.
 
 **Borders.** `MusicFrameHandler` (raster line 248) clears RSEL so the bottom
 border never starts, and moves the eight sprites to the clock band.

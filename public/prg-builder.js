@@ -1411,12 +1411,18 @@ class SIDquakePRGExporter {
             }
 
             // Fire players have one colour mode: a colour per char row from the
-            // fade, hottest at the centre line.
+            // fade, hottest at the centre line. The lower half takes the same
+            // fade unless colorFadeSplit gives it colorFadeLower.
+            if (vizConfig.colorEffectType === 'mirrorfire' && (optionConfig.id === 'colorFadeSplit' || optionConfig.id === 'colorFadeLower')) {
+                continue;
+            }
             if (optionConfig.id === 'colorFade' && vizConfig.colorEffectType === 'mirrorfire' && layout.lineGradientColorsAddress) {
                 if (typeof COLOR_PALETTES_DATA !== 'undefined') {
                     const fade = this.readPaletteInput('colorFade', optionConfig.default || COLOR_PALETTES_DATA.DEFAULT_FADE);
+                    const split = parseInt(this.optionValue('colorFadeSplit')) === 1;
+                    const lowerFade = split ? this.readPaletteInput('colorFadeLower', fade) : null;
                     optionComponents.push({
-                        data: COLOR_PALETTES_DATA.generateLineGradientFire(12, fade),
+                        data: COLOR_PALETTES_DATA.generateLineGradientFire(12, fade, lowerFade),
                         loadAddress: parseInt(layout.lineGradientColorsAddress),
                         name: `colorEffect_lineColors`
                     });

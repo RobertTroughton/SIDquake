@@ -17,7 +17,7 @@
  *     its one text line and centred on the screen
  *   - nothing else is drawn in the borders
  *   - the lower half of the screen mirrors the upper half, outside the band
- *     the song name's sprites cover
+ *     the song name's sprites cover; with --lower, in its own colours
  *   - the song name is drawn over the fire, in a colour nothing else uses,
  *     and is the same in every frame
  *   - the artist is the same in every frame, and the clock has moved on
@@ -31,11 +31,21 @@
  *   node scripts/fire-check.js --method=fft --sid=drax-twine.sid
  *   node scripts/fire-check.js --keep=/tmp/fire             # keep .prg and PNGs
  *   node scripts/fire-check.js --frames=700,701,1300
+ *   node scripts/fire-check.js --lower=1,3,14,4,6,6         # lower half in its own fade
  *
  * --method (realtime | shadow | fft) picks the bar data the export uses. The
  * default tune is multi-speed, which is the hard case for the border: a second
  * play call lands in the middle of every frame. The shadow method only takes
  * single-speed tunes, so give it --sid.
+ *
+ * --lower gives the lower half a fade of its own (six C64 colours, bright to
+ * dark). The player then changes three background colours at the centre line,
+ * and a change that lands on the wrong line shows as a row of the lower half
+ * in a colour of the upper one. The mirror check then asks that each colour
+ * of the upper half has one colour it turns into below, and that the fade
+ * moved at least one of them. One more check looks at the lines the song name
+ * covers, which the mirror check leaves out and which hold the centre line:
+ * no colour that belongs to one half may show in the other.
  *
  * The C64 ROMs VICE needs are the ones committed under roms/.
  */
@@ -118,7 +128,7 @@ function sameRegion(a, b, x0, x1, y0, y1) {
     return true;
 }
 
-function frameReport(img, label) {
+function frameReport(img, label, split) {
     check(litRows(img, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1]) >= 5,
         label + ': the artist shows in the top border',
         litRows(img, BAND_X0, BAND_X1, ARTIST_ROWS[0], ARTIST_ROWS[1]) + ' of 8 lines lit');
@@ -150,15 +160,27 @@ function frameReport(img, label) {
     // frame can show a column's upper cells from before a change and its lower
     // cells from after it. The lines the song name's sprites cover are left
     // out: the text on them is not mirrored.
-    let differ = 0;
+    // With a fade of its own below, a colour above pairs with whichever
+    // colour it meets most often below; without one, with itself.
+    const pairs = new Map();
     for (let k = 0; k < TITLE_TOP - HALF_TOP; k++) {
         for (let x = SCREEN_X0; x < SCREEN_X1; x++) {
-            if (img.at(x, HALF_TOP + k) !== img.at(x, HALF_TOP + 2 * HALF_LINES - 1 - k)) differ++;
+            const upper = img.at(x, HALF_TOP + k), lower = img.at(x, HALF_TOP + 2 * HALF_LINES - 1 - k);
+            if (!pairs.has(upper)) pairs.set(upper, new Map());
+            pairs.get(upper).set(lower, (pairs.get(upper).get(lower) || 0) + 1);
         }
+    }
+    let differ = 0, recoloured = 0;
+    for (const [upper, lowers] of pairs) {
+        let partner = upper;
+        if (split) for (const [lower, n] of lowers) if (n > (lowers.get(partner) || 0)) partner = lower;
+        if (partner !== upper) recoloured++;
+        for (const [lower, n] of lowers) if (lower !== partner) differ += n;
     }
     const allowed = 3 * 8 * HALF_LINES;                     // three columns' worth
     check(differ <= allowed, label + ': the lower half mirrors the upper half',
         differ + ' pixels differ (up to ' + allowed + ' allowed)');
+    return recoloured;
 }
 
 async function main() {
@@ -174,13 +196,16 @@ async function main() {
     const sid = opt('sid', 'Flex-Lundia.sid');
     const method = opt('method', 'realtime');
     const frames = opt('frames', '700,701,702,950,951,1200,1201,1450').split(',').map(Number);
+    const lower = opt('lower', null);
+    const options = lower ? { colorFadeSplit: 1, colorFadeLower: lower } : null;
 
-    console.log('fire-check: ' + sid + ', ' + method);
+    console.log('fire-check: ' + sid + ', ' + method + (lower ? ', lower half ' + lower : ''));
     const prg = path.join(dir, 'fire.prg');
-    fs.writeFileSync(prg, await exportPRG({ sid, visualizer: 'RaistlinMirrorBarsFire', method }));
+    fs.writeFileSync(prg, await exportPRG({ sid, visualizer: 'RaistlinMirrorBarsFire', method, options }));
     console.log('  exported ' + fs.statSync(prg).size + ' bytes');
 
     const shots = [];
+    let recoloured = 0;
     for (const frame of frames) {
         const png = path.join(dir, 'fire-' + frame + '.png');
         renderInVice(prg, png, frame);
@@ -188,8 +213,11 @@ async function main() {
         if (img.w !== SHOT_W || img.h !== SHOT_H) {
             throw new Error('expected a ' + SHOT_W + 'x' + SHOT_H + ' screenshot, got ' + img.w + 'x' + img.h);
         }
-        frameReport(img, 'frame ' + frame);
+        recoloured = Math.max(recoloured, frameReport(img, 'frame ' + frame, !!lower));
         shots.push(img);
+    }
+    if (lower) {
+        check(recoloured > 0, 'the lower half has colours of its own', recoloured + ' colours differ in some frame');
     }
 
     const first = shots[0], last = shots[shots.length - 1];
@@ -217,14 +245,50 @@ async function main() {
         }
         return key;
     };
-    let titlePixels = 0;
+    let titlePixels = 0, titleColour = null;
     for (const colour of candidates) {
         const firstMask = mask(first, colour);
         if (!shots.every(s => mask(s, colour) === firstMask)) continue;
-        titlePixels = Math.max(titlePixels, firstMask.split('1').length - 1);
+        const pixels = firstMask.split('1').length - 1;
+        if (pixels > titlePixels) { titlePixels = pixels; titleColour = colour; }
     }
     check(titlePixels >= 200, 'the song name is drawn over the fire and is the same in every frame',
         titlePixels + ' pixels in a colour of their own');
+    if (lower) {
+        // Pair the colours across the centre line on the song name's lines,
+        // leaving the name itself out. A colour whose partner is another
+        // colour belongs to the upper half, and that partner to the lower one.
+        const centre = HALF_TOP + HALF_LINES;
+        const pairs = new Map();
+        for (const s of shots) {
+            for (let y = TITLE_TOP; y < centre; y++) {
+                for (let x = SCREEN_X0; x < SCREEN_X1; x++) {
+                    const above = s.at(x, y), below = s.at(x, 2 * centre - 1 - y);
+                    if (above === titleColour || below === titleColour) continue;
+                    if (!pairs.has(above)) pairs.set(above, new Map());
+                    pairs.get(above).set(below, (pairs.get(above).get(below) || 0) + 1);
+                }
+            }
+        }
+        const upperOwn = new Set(), lowerOwn = new Set();
+        for (const [above, belows] of pairs) {
+            let partner = above;
+            for (const [below, n] of belows) if (n > (belows.get(partner) || 0)) partner = below;
+            if (partner !== above) { upperOwn.add(above); lowerOwn.add(partner); }
+        }
+        let stray = 0;
+        for (const s of shots) {
+            for (let y = TITLE_TOP; y <= TITLE_BOTTOM; y++) {
+                const wrong = y < centre ? lowerOwn : upperOwn, right = y < centre ? upperOwn : lowerOwn;
+                for (let x = SCREEN_X0; x < SCREEN_X1; x++) {
+                    const colour = s.at(x, y);
+                    if (wrong.has(colour) && !right.has(colour)) stray++;
+                }
+            }
+        }
+        check(upperOwn.size > 0 && stray === 0, 'the colours change on the centre line',
+            stray + ' pixels in a colour of the other half, ' + upperOwn.size + ' colours told apart');
+    }
     check(!sameRegion(first, last, CLOCK_X0, CLOCK_X1, CLOCK_ROWS[0], CLOCK_ROWS[1]),
         'the clock moved between frame ' + frames[0] + ' and frame ' + frames[frames.length - 1]);
     const flames = shots.map(s => ink(s, SCREEN_X0, SCREEN_X1, HALF_TOP, HALF_TOP + FLAME_ONLY_LINES - 1));

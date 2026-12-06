@@ -123,6 +123,41 @@
       ]
     },
     {
+      "id": "colorFadeSplit",
+      "label": "Lower Half",
+      "type": "select",
+      "default": 0,
+      "values": [
+        {
+          "value": 0,
+          "label": "Mirrors the upper colours"
+        },
+        {
+          "value": 1,
+          "label": "Has its own colours"
+        }
+      ]
+    },
+    {
+      "id": "colorFadeLower",
+      "label": "Lower Fire Colours",
+      "type": "paletteEditor",
+      "kind": "fade",
+      "default": [
+        1,
+        3,
+        14,
+        4,
+        6,
+        6
+      ],
+      "showWhen": {
+        "colorFadeSplit": [
+          1
+        ]
+      }
+    },
+    {
       "id": "songNameColor",
       "label": "Title Colour",
       "type": "colorPicker",
