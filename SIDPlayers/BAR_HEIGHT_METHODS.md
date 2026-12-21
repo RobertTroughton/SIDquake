@@ -36,7 +36,9 @@ two additions, each its own define so a player can drop it:
   weight rounded to a power of two (a shift, so no multiply per harmonic):
   triangle odd harmonics weakly, sawtooth all of them, pulse one of three
   series picked by the pulse width's high nibble (square, 25%, thin), noise
-  a flat 3/8 over the next 12 bars. Without it, every waveform casts octave
+  a flat 3/8 over the next 12 bars. With two or more SIDs the fundamental
+  is claimed at 3/4 and its series a shift lower, since twice the voices add
+  into the same 40 bars. Without it, every waveform casts octave
   ghosts at half and quarter level.
 - `SPECTROMETER_VOLUME`: claims are scaled by the chip's `$D418` volume
   nibble through a follower that rises at once and falls one step every 4

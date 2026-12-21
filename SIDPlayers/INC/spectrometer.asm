@@ -528,6 +528,22 @@ EnvClaimBar:
     jsr ScaleByVolume
 #endif
 #if SPECTROMETER_HARMONICS
+    ldy NumSIDChips
+    cpy #2
+    bcc !oneSid+
+    //; Two or more SIDs: twice the voices add into the same 40 bars, so a
+    //; busy tune saturated them. Claim the fundamental at 3/4 and start its
+    //; harmonics a shift lower.
+    sta zpTempByte
+    lsr
+    lsr
+    eor #$ff
+    sec
+    adc zpTempByte              //; level - level/4
+    jsr ClaimBarAtLevel
+    lsr
+    jmp ClaimHarmonics
+!oneSid:
     jsr ClaimBarAtLevel         //; the fundamental
     jmp ClaimHarmonics
 #else

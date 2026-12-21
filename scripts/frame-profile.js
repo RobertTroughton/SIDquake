@@ -42,8 +42,11 @@ const DEFAULT_LABELS = [
 ];
 
 // Main-loop routines: their cost is also reported without the IRQ work that
-// interrupted them (the frame handler up to FrameCall's return, and CIA calls).
+// interrupted them (the frame handler up to FrameCall's return, and IRQ_ONLY).
 const MAIN_LOOP = new Set(['ApplySmoothing', 'RenderBars']);
+// Routines that run only from an interrupt on their own (not from FrameCall):
+// CIA music calls, and the bar players' colour sweep below the spectrum.
+const IRQ_ONLY = new Set(['MusicCall_Other', 'UpdateBarColors']);
 
 /** A line-oriented client for VICE's remote (text) monitor (as vice-play-rate.js). */
 class Monitor {
@@ -196,12 +199,12 @@ function report(events) {
         (cost[l] = cost[l] || []).push(c);
         (endLine[l] = endLine[l] || []).push(line);
     };
-    // IRQ intervals: frame handler to FrameCall's return; CIA music calls.
+    // IRQ intervals: frame handler to FrameCall's return; IRQ_ONLY routines.
     const irq = [];
     let irqStart = null;
     for (const e of events) {
-        if (e.label === 'MusicFrameHandler' || (e.label === 'MusicCall_Other' && e.kind === 'in')) irqStart = irqStart || e.clk;
-        if ((e.label === 'FrameCall' || e.label === 'MusicCall_Other') && e.kind === 'out' && irqStart) {
+        if (e.label === 'MusicFrameHandler' || (e.kind === 'in' && IRQ_ONLY.has(e.label))) irqStart = irqStart || e.clk;
+        if ((e.label === 'FrameCall' || IRQ_ONLY.has(e.label)) && e.kind === 'out' && irqStart) {
             irq.push([irqStart, e.clk]); irqStart = null;
         }
     }

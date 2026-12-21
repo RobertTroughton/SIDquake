@@ -5,7 +5,9 @@
 //
 //   harmonics  each waveform claims its fundamental bar at the envelope level
 //              and the bars of its harmonic series at level >> shift, the
-//              shift being the Fourier weight rounded to a power of two:
+//              shift being the Fourier weight rounded to a power of two
+//              (with two or more SIDs, the fundamental at 3/4 and the
+//              series a shift lower):
 //              a square has no even harmonics, a sawtooth has all of them,
 //              the pulse width picks the series, noise spreads evenly.
 //   volume     the $D418 nibble scales every claim; a chip whose volume has
@@ -137,6 +139,18 @@ async function main() {
         want[b] = MAX;
         for (let o = 1; o <= 12 && b + o < NUM_BARS; o++) want[b + o] = (MAX >> 2) + (MAX >> 3);
         check(got.every((v, i) => v === want[i]), 'noise spreads evenly over 12 bars',
+            `got  ${got.join(',')}\n       want ${want.join(',')}`);
+    }
+    {
+        fresh();
+        write(0x07cd, [2]);   // NumSIDChips: a 2SID tune
+        voice({ voice: note(0x20), volume: 15 });
+        const got = frame();
+        const b = got.findIndex(v => v > 0);
+        const fund = MAX - (MAX >> 2);
+        const want = expected(fund >> 1, SERIES.sawtooth, b);
+        want[b] = fund;
+        check(got.every((v, i) => v === want[i]), 'two SIDs: fundamental at 3/4, harmonics a shift lower',
             `got  ${got.join(',')}\n       want ${want.join(',')}`);
     }
     {
