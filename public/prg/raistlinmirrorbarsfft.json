@@ -239,7 +239,7 @@
   ],
   "spectrometerBake": true,
   "bakedNumBars": 40,
-  "bakedMaxHeight": 71,
+  "bakedMaxHeight": 55,
   "relocatable": true,
   "gfxManifest": "prg/raistlinmirrorbars.gfx.json",
   "relocBaseLayout": "bank4000",

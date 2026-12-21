@@ -1340,11 +1340,11 @@ class SIDquakePRGExporter {
                         const effectType = vizConfig.colorEffectType;
 
                         if (effectType === 'water') {
-                            lineColors = COLOR_PALETTES_DATA.generateLineGradientWater(14, 3, fade);
+                            lineColors = COLOR_PALETTES_DATA.generateLineGradientWater(11, 3, fade);
                         } else if (effectType === 'waterlogo') {
                             lineColors = COLOR_PALETTES_DATA.generateLineGradientWater(8, 3, fade);
                         } else if (effectType === 'mirror') {
-                            lineColors = COLOR_PALETTES_DATA.generateLineGradientMirror(9, fade);
+                            lineColors = COLOR_PALETTES_DATA.generateLineGradientMirror(7, fade);
                         } else if (effectType === 'mirrorlogo') {
                             lineColors = COLOR_PALETTES_DATA.generateLineGradientMirror(5, fade);
                         }

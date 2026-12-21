@@ -17,8 +17,8 @@
     {
       "name": "Color Table",
       "addr": "0x6E00",
-      "size": "0x0050",
-      "data": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws="
+      "size": "0x0040",
+      "data": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCw=="
     },
     {
       "name": "Screen 0",

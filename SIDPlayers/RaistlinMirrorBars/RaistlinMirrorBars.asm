@@ -22,7 +22,7 @@
 //; =============================================================================
 
 .const NUM_FREQUENCY_BARS				= 40
-.const TOP_SPECTRUM_HEIGHT				= 9
+.const TOP_SPECTRUM_HEIGHT				= 7
 .const TOTAL_SPECTRUM_HEIGHT			= TOP_SPECTRUM_HEIGHT * 2
 
 //; =============================================================================
@@ -72,7 +72,8 @@ bakedHasLength:
 colorEffectMode:
     .byte $00                           // Byte 96 ($60): Color effect mode (0=Height, 1=LineGradient, 2=RainbowColumns, 3=Waveform)
 lineGradientColors:
-    .fill TOTAL_SPECTRUM_HEIGHT, $0b    // Bytes 97-114 ($61-$72): Line gradient colors for mirrored display
+    .fill TOTAL_SPECTRUM_HEIGHT, $0b    // From byte 97 ($61): Line gradient colors for mirrored display
+    .fill DATA_ADDRESS + $73 - *, $0b   // (room for up to 18 rows: the fields below stay put)
 songNameColor:
     .byte $01                           // Byte 115 ($73): Song name text color (default: white)
 artistNameColor:
@@ -118,7 +119,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 
 .const SONG_TITLE_LINE					= 0
 .const ARTIST_NAME_LINE					= 23
-.const SPECTRUM_START_LINE				= 3
+.const SPECTRUM_START_LINE				= 5
 
 .eval setSeed(55378008)
 
@@ -141,8 +142,8 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 .const COLOR_TABLE_SIZE					= MAX_BAR_HEIGHT + 9
 
 //; Voice Waveform colour mode: bar height quantized to 8 brightness levels
-//; (MAX_BAR_HEIGHT=71 >> 4 = 0..4) within each waveform family's ramp
-.const WAVE_LEVEL_SHIFT					= 4
+//; (MAX_BAR_HEIGHT=55 >> 3 = 0..6) within each waveform family's ramp
+.const WAVE_LEVEL_SHIFT					= 3
 
 //; Elapsed-time timer: below the mirrored spectrum, above the artist line (line 21).
 //; 1x2 font. When a song length is known we show "MM:SS/MM:SS" centred (timer col 14,
@@ -194,7 +195,15 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).
-.const MUSIC_SYNC_LINE = 232
+.const MUSIC_SYNC_LINE = 250
+//; Raster line for the colour RAM sweep: the first line below the spectrum.
+//; The sweep runs between here and the frame music call, with the beam where
+//; no bar is drawn, so a colour never changes partway down a column.
+.const BAR_COLOUR_LINE = 50 + (SPECTRUM_START_LINE + TOTAL_SPECTRUM_HEIGHT) * 8 + 1
+.assert "colour sweep before the music call", BAR_COLOUR_LINE < MUSIC_SYNC_LINE, true
+//; Last line a colour sweep may start a bar's writes on (one bar takes about
+//; a raster line and a half).
+.const COLOUR_DEADLINE = MUSIC_SYNC_LINE - 3
 
 .import source "../INC/common.asm"
 .import source "../INC/keyboard.asm"
@@ -453,14 +462,27 @@ InitializeVIC:
 //; INTERRUPT HANDLERS (see INC/multicallirq.asm for the shared scheduler)
 //; =============================================================================
 
-//; Music call 0, raster-driven once per frame: swap the double-buffered
-//; screen (urgent VIC write), then hand over to the shared scheduler.
-MusicFrameHandler:
+//; Below the spectrum: swap the double-buffered screen (urgent VIC write),
+//; then rewrite the colour RAM of every bar whose colour changed. Colour RAM is
+//; shared between the two screen buffers, so it can't be double-buffered away;
+//; doing it here, before the frame music call, keeps the writes out of the
+//; spectrum area however long the music and analysis take. Interrupts are on
+//; again for the sweep, so the music call is never held up by it.
+BarColourHandler:
 	ldy currentScreenBuffer
 	lda D018Values, y
 	sta $d018
 
 	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
+	cli
+	jsr UpdateBarColors
+	sei
+	jmp ExitIRQ
+
+//; Music call 0, raster-driven once per frame: hand over to the shared
+//; scheduler.
+MusicFrameHandler:
+	SetNextRasterEvent(BAR_COLOUR_LINE, BarColourHandler)
 	jmp MusicFrameCall
 
 //; The analysis play must stay inside the CIA-masked music section: it runs a
@@ -483,14 +505,7 @@ MusicCall_Other:
 	jmp JustPlayMusic
 
 FrameCall:
-	//; Dynamic ("pulsing") colours first: colour RAM is shared between the
-	//; two screen buffers, so it can't be double-buffered away. Starting the
-	//; $d800 writes here - right after the frame music call, with the beam
-	//; still in the bottom border - races the beam so the sweep finishes long
-	//; before the raster re-enters the spectrum area. Music timing is safe:
-	//; mid-frame music calls nest into this work instead of waiting for it.
-	jsr UpdateBarColors
-
+	//; (Colour RAM is swept by BarColourHandler, below the spectrum.)
 	inc visualizationUpdateFlag
 
 	inc frameCounter
@@ -533,7 +548,11 @@ UpdateBarColors:
 #endif
 !dynamic:
 
-	ldy #NUM_FREQUENCY_BARS - 1
+	//; One pass over the bars, starting where the last sweep stopped. A sweep
+	//; that reaches COLOUR_DEADLINE stops before the next bar and leaves it,
+	//; and the rest, to the next frame (previousColors is only updated for a
+	//; bar actually written), so the writes never spill into the spectrum.
+	ldy colourScanPos
 !colorLoop:
 	ldx smoothedHeights, y
 #if !SPECTROMETER_BAKED
@@ -550,27 +569,41 @@ UpdateBarColors:
 #endif
 	lda heightColorTable, x
 	cmp previousColors, y
-	beq !skip+
+	beq !nextBar+
+
+	ldx $d012
+	cpx #COLOUR_DEADLINE
+	bcs !late+
+	cpx #BAR_COLOUR_LINE - 1
+	bcc !late+                          //; (past line 255: well over time)
 
 	sta previousColors, y
+	//; One constant colour for the whole column.
 	.for (var line = 0; line < TOTAL_SPECTRUM_HEIGHT; line++) {
 		sta $d800 + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
-!skip:
-
+!nextBar:
 	dey
-	bpl !colorLoop-
+	bpl !noWrap+
+	ldy #NUM_FREQUENCY_BARS - 1
+!noWrap:
+	cpy colourScanPos
+	bne !colorLoop-
+	rts
+!late:
+	sty colourScanPos
 	rts
 
+colourScanPos: .byte 0
 
 //; =============================================================================
 //; RENDERING
 //; =============================================================================
 
 RenderBars:
-	//; Colour RAM updates live in UpdateBarColors (called from FrameCall so
-	//; they race the beam from the bottom border); here we only draw chars
-	//; into the off-screen buffer.
+	//; Colour RAM updates live in UpdateBarColors (called from
+	//; BarColourHandler, below the spectrum); here we only draw chars into
+	//; the off-screen buffer.
 	lda currentScreenBuffer
 	beq !renderScreen1+
 

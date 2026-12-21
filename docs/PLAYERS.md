@@ -36,6 +36,16 @@ hooks) and `FrameCall` (once-per-frame display work), which keeps all
 players structurally alike and is the first step toward mix-and-match
 visualizer features.
 
+RaistlinBars and RaistlinMirrorBars sweep colour RAM from a second raster
+event, `BarColourHandler`, on the first line below the spectrum
+(`BAR_COLOUR_LINE`), before the frame music call at `MUSIC_SYNC_LINE`
+(250). Colour RAM is shared by the two screen buffers, so a colour write
+while the beam is in the bars tears that column; this way the music and
+analysis time no longer decides where the writes land. A sweep that reaches
+`COLOUR_DEADLINE` stops and resumes at that bar next frame. The logo players
+still sweep from `FrameCall`. `scripts/frame-profile.js` reports the line
+each routine ends on.
+
 ## Piano
 
 `SIDPlayers/Piano/Piano.asm`: the RaistlinBarsWithLogo logo split (10 art rows

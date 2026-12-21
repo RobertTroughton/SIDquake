@@ -180,6 +180,7 @@ function returnSites(ram, lo, hi, target) {
             out = await mon.cmd('x', 20000);
         }
         await mon.cmd('quit', 2000);
+        if (process.env.FPROF_DUMP) for (const e of events.filter(x => x.label === process.env.FPROF_DUMP)) console.log(e.label, e.kind, e.clk, e.line, e.cyc);
         report(events);
     } finally {
         try { process.kill(-vice.pid); } catch (e) { /* gone */ }

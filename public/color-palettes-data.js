@@ -9,8 +9,8 @@
 //     the bars; also user-editable.
 //
 // Different visualizers have different max heights:
-// - Water (RaistlinBars): MAX_BAR_HEIGHT = 111 (14 rows * 8 - 1), needs ~116 entries
-// - Mirror (RaistlinMirrorBars): MAX_BAR_HEIGHT = 71 (9 rows * 8 - 1), needs ~76 entries
+// - Water (RaistlinBars): MAX_BAR_HEIGHT = 87 (11 rows * 8 - 1), needs ~92 entries
+// - Mirror (RaistlinMirrorBars): MAX_BAR_HEIGHT = 55 (7 rows * 8 - 1), needs ~60 entries
 
 // C64 Color Palette Reference:
 // $00 = Black       $08 = Orange
@@ -24,8 +24,8 @@
 
 // Size constants - extra bytes for safety margin
 // MAX_BAR_HEIGHT = TOP_SPECTRUM_HEIGHT * 8 - 1, COLOR_TABLE_SIZE = MAX_BAR_HEIGHT + 9
-const COLOR_TABLE_SIZE_WATER = 120;        // For RaistlinBars (TOP=14, MAX_BAR_HEIGHT=111)
-const COLOR_TABLE_SIZE_MIRROR = 80;        // For RaistlinMirrorBars (TOP=9, MAX_BAR_HEIGHT=71)
+const COLOR_TABLE_SIZE_WATER = 96;         // For RaistlinBars (TOP=11, MAX_BAR_HEIGHT=87)
+const COLOR_TABLE_SIZE_MIRROR = 64;        // For RaistlinMirrorBars (TOP=7, MAX_BAR_HEIGHT=55)
 const COLOR_TABLE_SIZE_WATER_LOGO = 72;    // For RaistlinBarsWithLogo (TOP=8, MAX_BAR_HEIGHT=63)
 const COLOR_TABLE_SIZE_MIRROR_LOGO = 48;   // For RaistlinMirrorBarsWithLogo (TOP=5, MAX_BAR_HEIGHT=39)
 
@@ -52,7 +52,7 @@ const DEFAULT_FADE = FADE_PRESETS[0].colors.slice();
 // to get genuinely tall before it goes bright, and only a full-height bar
 // reaches the peak colour - bright pulses can't flood the display.
 const HEIGHT_CURVE = 1.5;
-// The per-row (fixed gradient) map uses a gentler curve - with only 5-14 rows
+// The per-row (fixed gradient) map uses a gentler curve - with only 5-11 rows
 // a strong curve would drown the bright colours completely.
 const ROW_CURVE = 1.3;
 
@@ -99,9 +99,9 @@ const COLOR_EFFECT_WAVEFORM = 3;      // Dynamic - color based on voice waveform
 const NUM_FREQUENCY_BARS = 40;      // bars per spectrometer display
 
 // Line counts for different visualizer types
-const LINE_COUNT_WATER = 17;        // TOP_SPECTRUM_HEIGHT (14) + BOTTOM_SPECTRUM_HEIGHT (3)
+const LINE_COUNT_WATER = 14;        // TOP_SPECTRUM_HEIGHT (11) + BOTTOM_SPECTRUM_HEIGHT (3)
 const LINE_COUNT_WATER_LOGO = 11;   // TOP_SPECTRUM_HEIGHT (8) + BOTTOM_SPECTRUM_HEIGHT (3)
-const LINE_COUNT_MIRROR = 18;       // TOTAL_SPECTRUM_HEIGHT (9 * 2)
+const LINE_COUNT_MIRROR = 14;       // TOTAL_SPECTRUM_HEIGHT (7 * 2)
 const LINE_COUNT_MIRROR_LOGO = 10;  // TOTAL_SPECTRUM_HEIGHT (5 * 2)
 
 // Generate line gradient colours for water-style visualizers.
@@ -226,11 +226,11 @@ const DEFAULT_WAVE_RAMPS = [
 ];
 
 // Usable brightness levels per visualizer type: MAX_BAR_HEIGHT >> WAVE_LEVEL_SHIFT + 1
-// (shift is 4 for the tall players, 3 for the short ones - see the .asm files)
+// (shift is 4 for RaistlinBars, 3 for the others - see the .asm files)
 const WAVE_LEVEL_COUNTS = {
-    water: 7,       // 111 >> 4 = 0..6
+    water: 6,       // 87 >> 4 = 0..5
     waterlogo: 8,   // 63 >> 3 = 0..7
-    mirror: 5,      // 71 >> 4 = 0..4
+    mirror: 7,      // 55 >> 3 = 0..6
     mirrorlogo: 5   // 39 >> 3 = 0..4
 };
 

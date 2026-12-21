@@ -84,6 +84,10 @@ voiceReleaseLo:             .fill 12, 0
 //; occasional 1-cycle page-crossing penalty is worth.
 neighbourSmoothVals: .fill MAX_BAR_HEIGHT + 1, floor(i * 32.0 / 100.0)
 neighbourSmoothVals2: .fill MAX_BAR_HEIGHT + 1, floor(i * 12.0 / 100.0)
+//; UpdateBars' fall for a bar of height h: h/8 in 8.8 fixed point, the low
+//; byte ORed with $40 so a tail always reaches zero.
+decayFallHiTab: .fill MAX_BAR_HEIGHT + 1, i >> 3
+decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 
 //; =============================================================================
 //; ADSR ENVELOPE SIMULATION (optional: #define SPECTROMETER_ADSR before import)
@@ -930,12 +934,10 @@ UpdateBars:
     adc #$00                    //; A = gap + 1
     lsr                         //; ceil(gap/2)
     sta !fallAmt+ + 1
-    lda barHeights, x
-    lsr
-    lsr
-    lsr
-    clc
-    adc #$01                    //; decay cap = height/8 + 1 (always > 0)
+    ldy barHeights, x
+    lda decayFallHiTab, y
+    sec
+    adc #$00                    //; decay cap = height/8 + 1 (always > 0)
     cmp !fallAmt+ + 1
     bcs !useGapStep+            //; cap >= gap step: keep the gap step
     sta !fallAmt+ + 1
@@ -984,6 +986,7 @@ UpdateBars:
     ora barHeightsLo, x
     beq !next+
 
+#if !SPECTROMETER_ADSR && !SPECTROMETER_BAKED
     //; Proportional cap: fall = height/8 in 8.8 fixed point (hi>>3, hi<<5),
     //; ORA #$40 guarantees a minimum fall so tails do reach zero.
     lda barHeights, x
@@ -1000,7 +1003,6 @@ UpdateBars:
     ora #$40
     sta decayFallLo
 
-#if !SPECTROMETER_ADSR && !SPECTROMETER_BAKED
     //; fall = min(voice release rate, proportional cap). (In ADSR mode the
     //; envelope drives release explicitly, so the cap alone handles the few
     //; genuinely abandoned bars.)
@@ -1019,13 +1021,23 @@ UpdateBars:
     sta decayFallHi
 
 !doFall:
-#endif
     sec
     lda barHeightsLo, x
     sbc decayFallLo
     sta barHeightsLo, x
     lda barHeights, x
     sbc decayFallHi
+#else
+    //; Proportional cap alone: fall = height/8 in 8.8 fixed point, from the
+    //; decayFall tables.
+    ldy barHeights, x
+    sec
+    lda barHeightsLo, x
+    sbc decayFallLoTab, y
+    sta barHeightsLo, x
+    tya
+    sbc decayFallHiTab, y
+#endif
     bcs !storeFall+
     lda #$00
     sta barHeightsLo, x

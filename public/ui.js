@@ -3182,7 +3182,7 @@ class UIController {
 
         const D = window.COLOR_PALETTES_DATA;
         const table = D && D.getHeightColorTable ? D.getHeightColorTable('water', colors) : null;
-        const maxH = table ? table.length - 9 : 111;   // COLOR_TABLE_SIZE_WATER - 9
+        const maxH = table ? table.length - 9 : 87;    // COLOR_TABLE_SIZE_WATER - 9
 
         // Fixed silhouette spanning the height range so every fade colour shows.
         const fracs = [0.35, 0.6, 0.85, 1.0, 0.5, 0.75, 0.45, 0.9, 0.55, 0.7];
