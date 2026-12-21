@@ -82,16 +82,19 @@ screen background, which the 1-bits show. The bar colour is part of the char
 code, so it is double-buffered with the bars. `EcmOnHandler` turns ECM on and
 loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
 `BarColourHandler` turns it off below. Waveform mode gives each waveform family
-one register. In RaistlinBars, `UpdateWaveColours` (once a frame, from
-`FrameCall`) sets each family's register to the family's ramp colour at a
-level that follows the height of its newest note's bar, so the colours move
-with the music. The level climbs one step every `WAVE_RISE_FRAMES` frames and
-falls one a frame, so a fast run of short notes does not flash the family to
-the top of its ramp (white in the default ramps);
-the analysis (`SPECTROMETER_NEWEST_NOTE`) records that bar in `newestBar` (by family 0-3: the voice whose
-gate opened last, or without the envelope the family's last claim), which the
-player keeps in its data block at $A8 so the hot tables keep their pages. The
-other three players use the ramp's middle colour. Height mode uses the height table's
+one register. `UpdateWaveColours` (once a frame, from `FrameCall`, placed at
+the end of the code so it moves no table) sets each family's register to the
+family's ramp colour at a level that follows the height of its newest note's
+bar, so the colours move with the music. The level climbs one step every
+`WAVE_RISE_FRAMES` frames (2 in the tall players, 4 in the mirror players,
+whose shorter bars reach the top sooner) and falls one a frame, so a fast run
+of short notes does not flash the family to the top of its ramp (white in the
+default ramps). The analysis (`SPECTROMETER_NEWEST_NOTE`) records that bar in
+`newestBar` by family 0-3: the bar of the voice whose gate opened last, or
+without the envelope the family's last claim. The player keeps that state in
+its data block at $A8-$B4, which the exporter leaves alone. The logo players
+also copy register 0 into `splitD021`, which their split loads into `$d021`.
+Height mode uses the height table's
 colours when it has four or fewer, otherwise four equal height bands, each in
 the colour at its middle. Modes 1 and 2 are static and still use colour RAM.
 `RenderBarsTo` draws a changed bar through one of four unrolled chains, one

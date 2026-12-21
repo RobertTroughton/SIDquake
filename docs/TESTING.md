@@ -144,8 +144,8 @@ band and hides anything that goes wrong at its bottom edge.
   after changing when a Raistlin bar player draws or swaps its screen buffers:
   stops on every redraw in VICE and fails if it draws into the buffer the VIC
   is handed. Use a heavy tune (about one redraw a frame or fewer).
-- `scripts/wave-colour-check.js <export.prg> [--define=NAME] [--frames=300]`
-  after changing how RaistlinBars picks its Voice Waveform colours: reads the
+- `scripts/wave-colour-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--frames=300]`
+  after changing how a Raistlin bar player picks its Voice Waveform colours: reads the
   four ECM colours and every bar's waveform family each frame in VICE and
   prints the share of bar-frames shown in each C64 colour.
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`

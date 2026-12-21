@@ -1254,6 +1254,7 @@ spriteSineTable:			.fill 128, 11.5 + 11.5*sin(toRadians(i*360/128))
 //; still gets there. Once a frame; EcmOnHandler shows the colours from the
 //; next frame. Placed last so it moves none of the tables above.
 .const WAVE_RISE_FRAMES = 2
+.assert "WAVE_RISE_FRAMES is a power of two", WAVE_RISE_FRAMES & (WAVE_RISE_FRAMES - 1), 0
 UpdateWaveColours:
 	lda selByWave
 	beq !done+

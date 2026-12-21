@@ -84,6 +84,14 @@ bakedLastKfFrames:
     .fill DATA_ADDRESS + $80 - *, $00   // Pad to data-block offset $80
 barGradientColors:                      // $80-$A7: per-bar colours (colorEffectMode 2, injected at export)
     .fill NUM_FREQUENCY_BARS, $00
+newestBar:                              // $A8-$AB: runtime, see INC/spectrometer.asm
+    .fill 4, $00
+newestVoice:                            // $AC-$AF: runtime, see INC/spectrometer.asm
+    .fill 4, $00
+familyLevel:                            // $B0-$B3: runtime, UpdateWaveColours
+    .fill 4, $00
+waveRiseNow:                            // $B4: runtime, UpdateWaveColours
+    .byte $00
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
 
 * = CODE_ADDRESS "Main Code"
@@ -214,6 +222,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; series cost more analysis time than it showed).
 #define SPECTROMETER_VOLUME
 #endif
+#define SPECTROMETER_NEWEST_NOTE
 
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).
@@ -655,6 +664,7 @@ MusicCall_Other:
 FrameCall:
 	//; (Colour RAM is swept by BarColourHandler, below the spectrum.)
 	inc visualizationUpdateFlag
+	jsr UpdateWaveColours
 
 	inc frameCounter
 	bne !skip+
@@ -1139,6 +1149,51 @@ barCharMapSel80:
 barCharMapSelC0:
 	.fill 8, (225 + i) ^ $c0
 	.fill MAX_BAR_HEIGHT, 233 ^ $c0
+
+//; Voice Waveform in ECM: each family's register takes the family's ramp
+//; colour at a level that follows the height of its newest note's bar
+//; (newestBar), so the colours move with the music. The level rises one step
+//; every WAVE_RISE_FRAMES frames and falls one a frame, so a fast run of short
+//; notes doesn't flash the family to the top of its ramp; a held loud note
+//; still gets there. Once a frame; EcmOnHandler shows the colours from the
+//; next frame. Placed last so it moves none of the tables above.
+.const WAVE_RISE_FRAMES = 4
+.assert "WAVE_RISE_FRAMES is a power of two", WAVE_RISE_FRAMES & (WAVE_RISE_FRAMES - 1), 0
+UpdateWaveColours:
+	lda selByWave
+	beq !done+
+	lda frameCounter
+	and #WAVE_RISE_FRAMES - 1
+	sta waveRiseNow
+	ldx #3
+!family:
+	ldy newestBar, x
+	lda smoothedHeights, y
+	.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
+		lsr
+	}
+	cmp familyLevel, x
+	beq !keep+
+	bcc !fall+
+	lda waveRiseNow
+	bne !keep+
+	inc familyLevel, x
+	bne !keep+
+!fall:
+	dec familyLevel, x
+!keep:
+	txa
+	asl
+	asl
+	asl
+	ora familyLevel, x
+	tay
+	lda heightColorTable, y
+	sta ecmColours, x
+	dex
+	bpl !family-
+!done:
+	rts
 
 //; =============================================================================
 #endif // !GFX_DONOR (code)

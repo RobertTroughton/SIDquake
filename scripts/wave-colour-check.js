@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 /**
- * wave-colour-check.js - which colours do RaistlinBars' Voice Waveform bars
- * show, and how often? Measured in VICE.
+ * wave-colour-check.js - which colours do a Raistlin bar player's Voice
+ * Waveform bars show, and how often? Measured in VICE.
  *
  * In ECM each waveform family's bars take one register ($d021-$d024), which
  * UpdateWaveColours sets once a frame. This boots an export, stops on every
- * EcmOnHandler (once a frame), reads the four register colours and the
+ * ECM split (EcmOnHandler, or SpectrometerDisplayIRQ in the logo players;
+ * once a frame), reads the four register colours and the
  * family of each bar (barWaveMap), and reports the share of bar-frames shown
  * in each C64 colour: what a viewer sees, weighted by how many bars each
  * family holds.
  *
- *   node scripts/wave-colour-check.js export.prg [--define=NAME] [--frames=300]
+ *   node scripts/wave-colour-check.js export.prg [--mirror] [--logo] [--define=NAME] [--frames=300]
  *
+ * --mirror / --logo pick the player as in buffer-race-check.js.
  * Export with the Voice Waveform colour effect (export-prg.js, the default).
  * Needs VICE and java, as frame-profile.js.
  */
@@ -23,17 +25,25 @@ const { romDir } = require('./lib/seam-lib.js');
 const { Monitor, assemble, findCodePage } = require('./frame-profile.js');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const PLAYERS = {
+    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', split: 'EcmOnHandler' },
+    mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', split: 'EcmOnHandler' },
+    barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', split: 'SpectrometerDisplayIRQ' },
+    mirrorlogo: { asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', split: 'SpectrometerDisplayIRQ' }
+};
 const NAMES = ['black', 'white', 'red', 'cyan', 'purple', 'green', 'blue', 'yellow', 'orange', 'brown',
     'light red', 'dark grey', 'grey', 'light green', 'light blue', 'light grey'];
 
 (async () => {
     const args = process.argv.slice(2);
     const prg = args.find(a => !a.startsWith('--'));
-    if (!prg) { console.error('usage: wave-colour-check.js export.prg [--define=..] [--frames=300]'); process.exit(2); }
+    if (!prg) { console.error('usage: wave-colour-check.js export.prg [--mirror] [--logo] [--define=..] [--frames=300]'); process.exit(2); }
+    const player = (args.includes('--mirror') ? 'mirror' : 'bars') + (args.includes('--logo') ? 'logo' : '');
+    const { asm, split } = PLAYERS[player];
     const defines = args.filter(a => a.startsWith('--define=')).map(a => a.slice(9));
     const frames = Number((args.find(a => a.startsWith('--frames=')) || '--frames=300').slice(9));
 
-    const { bin, syms } = assemble('SIDPlayers/RaistlinBars/RaistlinBars.asm', defines);
+    const { bin, syms } = assemble(asm, defines);
     const port = 6600 + Math.floor(Math.random() * 300);
     const dir = romDir(path.dirname(path.resolve(prg)));
     const viceArgs = ['-default', '-directory', dir + ':/usr/share/vice', '-warp', '-autostart-warp',
@@ -64,7 +74,7 @@ const NAMES = ['black', 'white', 'red', 'cyan', 'purple', 'green', 'blue', 'yell
             }
             return got.slice(0, n);
         };
-        await mon.cmd('break ' + at('EcmOnHandler').toString(16));
+        await mon.cmd('break ' + at(split).toString(16));
         // Past the first second, so the tune has settled.
         await mon.cmd('ignore 1 50');
         for (let f = 0; f < frames; f++) {
