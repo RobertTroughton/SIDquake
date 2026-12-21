@@ -82,16 +82,21 @@ async function measure(cfg, method, env, tune) {
     const key = [cfg, method, env, tune].join('|');
     if (results[key]) return results[key];
     const prg = path.join(work, key.replace(/[|.]/g, '_') + '.prg');
-    if (!fs.existsSync(prg)) {
+    const exportIt = async () => {
         const bytes = await exportPRG({ sid: tune, visualizer: CONFIGS[cfg].card, method,
             options: { colorEffect: '0', envelope: env } });
         fs.writeFileSync(prg, bytes);
-    }
+    };
+    // A .prg left in --work by an earlier run was built from the players as
+    // they were then; it is exported again if its profile does not match.
+    let fresh = !fs.existsSync(prg);
+    if (fresh) await exportIt();
     const defines = [...(method === 'shadow' ? ['SPECTROMETER_SHADOW'] : []),
         ...(env === 'off' ? ['SPECTROMETER_NO_ADSR'] : [])];
     for (let attempt = 0; attempt < 3; attempt++) {
         const got = parse(await profile(prg, CONFIGS[cfg].asm, defines));
         if (got) { results[key] = got; save(); console.log(`  ${key}: ${got.rate} redraws/frame`); return got; }
+        if (!fresh) { await exportIt(); fresh = true; }
     }
     console.log(`  ${key}: profiler failed three times`);
     return null;
