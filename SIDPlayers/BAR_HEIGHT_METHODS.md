@@ -5,6 +5,10 @@ heights three different ways. A visualizer is compiled once per method it
 supports, selected by a build flag, and the web app picks the variant at export
 (see the build matrix and registry/UI notes below).
 
+A study of another release's bars (per-waveform harmonic spread, volume
+scaling, sync-driven flash) against ours is in
+[`docs/studies/inflight-visualiser.md`](../docs/studies/inflight-visualiser.md).
+
 | # | Method | Play calls/frame | Extra RAM | Quality | Status |
 |---|--------|------------------|-----------|---------|--------|
 | a | Modified-memory | 2 (real + analysis peek, backup/restore) | none | good | **shipped** (normal build) |
