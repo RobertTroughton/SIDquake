@@ -43,6 +43,19 @@ and a frame call that lands inside one (through an urgent split's `cli`) is
 held in `FrameCallPending` and made as that call leaves, so SIDPlay is never
 re-entered.
 
+The four Raistlin bar players draw their bars into the hidden one of two
+screens and then flip `currentScreenBuffer`. The VIC is handed the new
+buffer (`$d018`, and the operand the ECM split or logo split loads) only while
+the beam is between the spectrum's bottom and its top: by `BarColourHandler`
+(RaistlinBars, RaistlinMirrorBars) or `MusicFrameHandler` (the logo players)
+each frame, or by `HandOverBuffer` from the main loop straight after the flip
+when the beam is already there. `shownBuffer` records the hand-over, and the
+main loop does not start a redraw until it matches `currentScreenBuffer`;
+before it waited, a redraw that ended after the frame's hand-over drew the
+next one into the buffer still on screen, and the bars broke up under the
+beam. `scripts/buffer-race-check.js` stops on every redraw in VICE and fails if
+it draws into the buffer the VIC is handed.
+
 The four Raistlin bar players sweep colour RAM from a raster event,
 `BarColourSweep`, on the first line below the spectrum (`BAR_COLOUR_LINE`),
 before the frame music call at `MUSIC_SYNC_LINE`. RaistlinBarsWithLogo runs it

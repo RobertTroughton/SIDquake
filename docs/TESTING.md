@@ -137,6 +137,10 @@ band and hides anything that goes wrong at its bottom edge.
   bar player, method and envelope setting on a set of tunes from `SID/` (an
   hour or so), prints measured against predicted redraw rates and the
   `frameBudget` blocks for the configs. Runs are cached in `--work`.
+- `scripts/buffer-race-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--renders=300]`
+  after changing when a Raistlin bar player draws or swaps its screen buffers:
+  stops on every redraw in VICE and fails if it draws into the buffer the VIC
+  is handed. Use a heavy tune (about one redraw a frame or fewer).
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`
   after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer
   (`--logo` for the WithLogo player): stops the export in VICE between

@@ -275,6 +275,11 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; the split IRQ's $d012 (armed with CURTAIN_TOP_BLOCK_LINE below), so moving it
 //; shifts the block and the switch together - the sprite keeps hiding the switch.
 .const CURTAIN_TOP_BLOCK_LINE			= SPLIT_RASTERLINE - 2
+//; HandOverBuffer's window: below the spectrum and above the logo split,
+//; with a few lines' margin for a split or handler that comes late.
+.const HANDOVER_FROM = BAR_COLOUR_LINE + 4
+.const HANDOVER_TO = CURTAIN_TOP_BLOCK_LINE - 4
+.assert "hand-over window", HANDOVER_FROM < 256 && HANDOVER_TO > 55, true
 .const CURTAIN_SPRITE_Y					= CURTAIN_TOP_BLOCK_LINE - 19	//; solid rows 19/20 land on the blocked lines
 .const CURTAIN_SPRITE_DATA				= VIC_BANK_ADDRESS + $2DC0		//; free 64B between the logo bitmap and the colour table
 .const CURTAIN_SPRITE_PTR				= $2DC0 / $40					//; $B7 (bank-relative)
@@ -542,6 +547,15 @@ MainLoop:
 	beq MainLoop
 
 	jsr ApplySmoothing
+	//; Draw only once the VIC has been handed the buffer drawn last: until
+	//; then, the one RenderBars would draw into is still on screen.
+!handOver:
+	lda shownBuffer
+	cmp currentScreenBuffer
+	beq !ready+
+	jsr HandOverBuffer
+	jmp !handOver-
+!ready:
 	jsr RenderBars
 
 	lda #$00
@@ -550,6 +564,9 @@ MainLoop:
 	lda currentScreenBuffer
 	eor #$01
 	sta currentScreenBuffer
+	//; Usually the beam is below the spectrum by now: hand the buffer over
+	//; at once rather than at the next handler.
+	jsr HandOverBuffer
 
 	jmp MainLoop
 
@@ -617,6 +634,7 @@ MusicFrameHandler:
 	bpl !logoRegs-
 
 	ldy currentScreenBuffer
+	sty shownBuffer
 	lda D018Values, y
 	ldx useECM
 	beq !noEcm+
@@ -846,6 +864,29 @@ BarColourSweep:
 //; =============================================================================
 //; RENDERING
 //; =============================================================================
+
+//; Hands the buffer drawn last to the VIC when the beam is between the
+//; spectrum's bottom and its top, as MusicFrameHandler does each frame, so the next
+//; draw need not wait for it. Lines 256-311 read as 0-55, above HANDOVER_TO.
+HandOverBuffer:
+	sei
+	lda $d012
+	cmp #HANDOVER_TO
+	bcc !now+
+	cmp #HANDOVER_FROM
+	bcc !later+
+!now:
+	ldy currentScreenBuffer
+	sty shownBuffer
+	lda D018Values, y
+	ldx useECM
+	beq !noEcm+
+	lda D018EcmValues, y
+!noEcm:
+	sta SpectrometerD018 + 1
+!later:
+	cli
+	rts
 
 RenderBars:
 	//; Colour RAM updates live in UpdateBarColors (swept from a raster event
@@ -1193,6 +1234,8 @@ visualizationUpdateFlag:	.byte $00
 frameCounter:				.byte $00
 frame256Counter:			.byte $00
 currentScreenBuffer:		.byte $00
+//; The buffer last handed to the VIC for the spectrum (HandOverBuffer).
+shownBuffer:				.byte $00
 
 D018Values:					.byte D018_VALUE_0, D018_VALUE_1
 D018EcmValues:				.byte D018_ECM_0, D018_ECM_1
