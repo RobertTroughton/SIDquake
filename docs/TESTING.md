@@ -87,6 +87,10 @@ isn't a dependency (`npm install --no-save playwright`):
 | `scripts/compression-check.js` | crunching an export keeps the page answering, and gives the same bytes in the worker and on the page |
 | `scripts/embed-options-check.js` | every documented embed option reaches the widget: chrome switches, configurable text, palette, root confinement, initial sort and query |
 
+To make a `.prg` without the browser UI (for a demo, or to run in VICE):
+`node scripts/export-prg.js <tune in SID/> <visualizer id> <out.prg> [method]`,
+the same headless export the seam scripts use.
+
 ## Raster splits (VICE)
 
 Nothing in `npm test` sees a VIC-II, so the players' raster splits are covered
