@@ -1253,7 +1253,7 @@ spriteSineTable:			.fill 128, 11.5 + 11.5*sin(toRadians(i*360/128))
 //; notes doesn't flash the family to the top of its ramp; a held loud note
 //; still gets there. Once a frame; EcmOnHandler shows the colours from the
 //; next frame. Placed last so it moves none of the tables above.
-.const WAVE_RISE_FRAMES = 1
+.const WAVE_RISE_FRAMES = 2
 UpdateWaveColours:
 	lda selByWave
 	beq !done+
