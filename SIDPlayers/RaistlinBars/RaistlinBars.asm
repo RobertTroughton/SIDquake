@@ -89,6 +89,10 @@ newestBar:                              // $A8-$AB: runtime, see INC/spectromete
     .fill 4, $00
 newestVoice:                            // $AC-$AF: runtime, see INC/spectrometer.asm
     .fill 4, $00
+familyLevel:                            // $B0-$B3: runtime, UpdateWaveColours
+    .fill 4, $00
+waveRiseNow:                            // $B4: runtime, UpdateWaveColours
+    .byte $00
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
 
 * = CODE_ADDRESS "Main Code"
@@ -1242,24 +1246,47 @@ barCharMapSelC0:
 
 spriteSineTable:			.fill 128, 11.5 + 11.5*sin(toRadians(i*360/128))
 
-//; Voice Waveform in ECM: each family's register takes the family's colour at
-//; the height of its newest note's bar (newestBar), so the colours follow the
-//; music as the per-bar colour table does. Once a frame; EcmOnHandler shows
-//; them from the next frame. Placed last so it moves none of the tables above.
+//; Voice Waveform in ECM: each family's register takes the family's ramp
+//; colour at a level that follows the height of its newest note's bar
+//; (newestBar), so the colours move with the music. The level rises one step
+//; every WAVE_RISE_FRAMES frames and falls one a frame, so a fast run of short
+//; notes doesn't flash the family to the top of its ramp; a held loud note
+//; still gets there. Once a frame; EcmOnHandler shows the colours from the
+//; next frame. Placed last so it moves none of the tables above.
+.const WAVE_RISE_FRAMES = 1
 UpdateWaveColours:
 	lda selByWave
 	beq !done+
-	.for (var f = 0; f < 4; f++) {
-		ldy newestBar + f
-		lda smoothedHeights, y
-		.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
-			lsr
-		}
-		ora #f * 8
-		tay
-		lda heightToColor, y
-		sta ecmColours + f
+	lda frameCounter
+	and #WAVE_RISE_FRAMES - 1
+	sta waveRiseNow
+	ldx #3
+!family:
+	ldy newestBar, x
+	lda smoothedHeights, y
+	.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
+		lsr
 	}
+	cmp familyLevel, x
+	beq !keep+
+	bcc !fall+
+	lda waveRiseNow
+	bne !keep+
+	inc familyLevel, x
+	bne !keep+
+!fall:
+	dec familyLevel, x
+!keep:
+	txa
+	asl
+	asl
+	asl
+	ora familyLevel, x
+	tay
+	lda heightToColor, y
+	sta ecmColours, x
+	dex
+	bpl !family-
 !done:
 	rts
 

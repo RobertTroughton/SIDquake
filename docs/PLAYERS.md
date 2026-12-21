@@ -83,8 +83,11 @@ code, so it is double-buffered with the bars. `EcmOnHandler` turns ECM on and
 loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
 `BarColourHandler` turns it off below. Waveform mode gives each waveform family
 one register. In RaistlinBars, `UpdateWaveColours` (once a frame, from
-`FrameCall`) sets each family's register to the family's ramp colour at the
-current height of its newest note's bar, so the colours move with the music;
+`FrameCall`) sets each family's register to the family's ramp colour at a
+level that follows the height of its newest note's bar, so the colours move
+with the music. The level climbs one step every `WAVE_RISE_FRAMES` frames and
+falls one a frame, so a fast run of short notes does not flash the family to
+the top of its ramp (white in the default ramps);
 the analysis (`SPECTROMETER_NEWEST_NOTE`) records that bar in `newestBar` (by family 0-3: the voice whose
 gate opened last, or without the envelope the family's last claim), which the
 player keeps in its data block at $A8 so the hot tables keep their pages. The
