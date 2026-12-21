@@ -111,7 +111,9 @@ decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 //; NUM_FREQUENCY_BARS/8 bars. Each claimed bar also spreads into the bars of
 //; its harmonics, faking the spread an FFT of the real audio shows: by
 //; default octave ghosts at half and quarter level; with SPECTROMETER_HARMONICS
-//; a harmonic series shaped by the voice's waveform (see harmonicTable).
+//; a harmonic series shaped by the voice's waveform (see harmonicTable). No
+//; player defines SPECTROMETER_HARMONICS (it cost more analysis time than it
+//; showed); tests/SpectrumHarmonicsTest.asm still assembles and checks it.
 .const HARMONIC_BAR_STEP = NUM_FREQUENCY_BARS / 8
 
 //; Per-voice envelope state lives in low RAM (loader-independent scratch);
@@ -547,9 +549,25 @@ EnvClaimBar:
     jsr ClaimBarAtLevel         //; the fundamental
     jmp ClaimHarmonics
 #else
+    ldy NumSIDChips
+    cpy #2
     ldy #3                      //; the note's bar + 2 octave ghosts
+    bcc !claimLoop+
+    //; Two or more SIDs: twice the voices add into the same 40 bars, so a
+    //; busy tune saturated them. Claim the bar at 3/4 and start its ghosts
+    //; a shift lower.
+    sta zpTempByte
+    lsr
+    lsr
+    eor #$ff
+    sec
+    adc zpTempByte              //; level - level/4
+    jsr ClaimBarAtLevel
+    lsr
+    jmp !nextGhost+
 !claimLoop:
     jsr ClaimBarAtLevel
+!nextGhost:
     lsr                         //; each ghost at half the previous level
     .for (var i = 0; i < HARMONIC_BAR_STEP; i++) {
         inx

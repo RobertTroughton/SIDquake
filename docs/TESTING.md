@@ -11,8 +11,8 @@ the exporter must agree byte-for-byte:
 - `scripts/test-piano.js`: the Piano player's note mapping, envelope and key
   drawing, run from the assembled player in both register-mirror layouts.
 - `scripts/test-spectrum-harmonics.js`: the live ADSR bar analysis's
-  per-waveform harmonic series and `$D418` volume scale, from one voice in the
-  register mirror.
+  per-waveform harmonic series, the octave ghosts the players use in its place,
+  and the `$D418` volume scale, from one voice in the register mirror.
 - `scripts/test-timer-layout.js`: calls each assembled player's timer routines
   and diffs memory to check where the play-time clock lands.
 

@@ -28,7 +28,13 @@ plus the per-frame memory save/restore.
 ### How a voice spreads over the bars (live analysis, methods a and b)
 
 The RaistlinBars family runs the ADSR simulation (`SPECTROMETER_ADSR`) with
-two additions, each its own define so a player can drop it:
+`SPECTROMETER_VOLUME`. `SPECTROMETER_HARMONICS` is written and tested but no
+player defines it: measured in VICE (frame-profile.js, RaistlinBars realtime,
+height mode), it added 500-700 analysis cycles a frame and about 300 in
+`UpdateBars` on busy tunes, and dropping it took JCH-Crystalline from 0.63 to
+0.85 renders a frame. Without it a voice claims its bar and octave ghosts at
+1/2 and 1/4; with two or more SIDs the bar at 3/4 and the ghosts a shift
+lower. Each addition is its own define:
 
 - `SPECTROMETER_HARMONICS`: a voice claims its fundamental bar and then the
   bars of its waveform's harmonic series (`harmonicTable`), harmonic n at
@@ -47,7 +53,8 @@ two additions, each its own define so a player can drop it:
   analyse build's mirror only sees play-time writes and many tunes set the
   volume once in init.
 
-`scripts/test-spectrum-harmonics.js` checks both on the assembled code.
+`scripts/test-spectrum-harmonics.js` checks both, and the octave ghosts, on the
+assembled code.
 Measured there for three gated voices at volume 12, one analysis call costs
 about 1,300 cycles with octave ghosts and 1,900 (triangle) to 3,100 (noise)
 with both additions.

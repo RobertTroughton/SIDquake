@@ -10,6 +10,9 @@
 //              series a shift lower):
 //              a square has no even harmonics, a sawtooth has all of them,
 //              the pulse width picks the series, noise spreads evenly.
+//   ghosts     without SPECTROMETER_HARMONICS (what the players build), every
+//              waveform claims its bar and octave ghosts at 1/2 and 1/4; with
+//              two or more SIDs the bar at 3/4 and the ghosts a shift lower.
 //   volume     the $D418 nibble scales every claim; a chip whose volume has
 //              never read non-zero is shown at full scale; a falling volume is
 //              followed one step every four frames.
@@ -66,16 +69,16 @@ function check(ok, what, detail) {
     if (!ok) failures++;
 }
 
-function assemble() {
+function assemble(defines = []) {
     const out = path.join(os.tmpdir(), 'spectrum-harmonics-test.bin');
     execFileSync('java', ['-jar', path.join(ROOT, 'KickAss.jar'),
         path.join(ROOT, 'SIDPlayers/tests/SpectrumHarmonicsTest.asm'),
-        '-binfile', '-o', out], { cwd: ROOT, stdio: 'pipe' });
+        '-binfile', '-o', out, ...defines.flatMap(d => ['-define', d])], { cwd: ROOT, stdio: 'pipe' });
     return fs.readFileSync(out);
 }
 
 async function main() {
-    const bin = assemble();
+    let bin = assemble();
     const factory = require(path.join(ROOT, 'public/sidquake.js'));
     const m = await factory({ wasmBinary: fs.readFileSync(path.join(ROOT, 'public/sidquake.wasm')),
                               print: () => {}, printErr: () => {} });
@@ -162,6 +165,32 @@ async function main() {
         check(b >= NUM_BARS - 6 && got.every((v, i) => v === expected(MAX, SERIES.sawtooth, b)[i]),
             'harmonics past the last bar are dropped', got.join(','));
     }
+
+    console.log('ghosts');
+    bin = assemble(['NO_HARMONICS']);
+    // The bar at `level`, then octave ghosts each a shift lower than the last.
+    const ghosts = (b, level, first) => {
+        const want = new Array(NUM_BARS).fill(0);
+        want[b] = level;
+        for (let g = 1; g <= 2 && b + g * BARS_PER_OCTAVE < NUM_BARS; g++) {
+            want[b + g * BARS_PER_OCTAVE] = level >> (first + g - 1);
+        }
+        return want;
+    };
+    for (const [name, chips, level, first] of [
+        ['one SID: octave ghosts at 1/2 and 1/4', 1, MAX, 1],
+        ['two SIDs: the bar at 3/4, ghosts a shift lower', 2, MAX - (MAX >> 2), 2],
+    ]) {
+        fresh();
+        write(0x07cd, [chips]);   // NumSIDChips
+        voice({ voice: note(0x20), volume: 15 });
+        const got = frame();
+        const b = got.findIndex(v => v > 0);
+        const want = ghosts(b, level, first);
+        check(b >= 0 && got.every((v, i) => v === want[i]), name,
+            `got  ${got.join(',')}\n       want ${want.join(',')}`);
+    }
+    bin = assemble();
 
     console.log('volume');
     const volScale = () => read(word(ENTRY + 7));

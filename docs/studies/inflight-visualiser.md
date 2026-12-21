@@ -181,8 +181,8 @@ does not carry in any standard form.
 ## Candidates to borrow
 
 1 and 2 are prototyped in the RaistlinBars family (`SPECTROMETER_HARMONICS`,
-`SPECTROMETER_VOLUME`; see `SIDPlayers/BAR_HEIGHT_METHODS.md`). 3 and 4 are
-not done.
+`SPECTROMETER_VOLUME`; see `SIDPlayers/BAR_HEIGHT_METHODS.md`). The players
+keep 2 and leave 1 off for its cost. 3 and 4 are not done.
 
 1. Per-waveform harmonic kernels in place of the octave ghosts, chosen from
    `$D404` (and pulse width from `$D402`/`$D403`) in the register mirror.
