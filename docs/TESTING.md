@@ -117,6 +117,13 @@ band and hides anything that goes wrong at its bottom edge.
   address and reports play calls per raster frame (2 for a realtime-analysis
   visualiser on a single-speed tune: the play and the peek). Fewer means the
   frame call's overload guard (`INC/multicallirq.asm`) dropped frames.
+- `scripts/frame-profile.js <export.prg> [--asm=<player.asm>] [--define=NAME] [--skip=500] [--frames=100]`
+  when a bar player renders slowly or its colours tear: runs the export in
+  VICE, finds the player code in RAM, breaks on each profiled routine's entry
+  and return, and prints per routine its calls a frame, average and maximum
+  cycles and the raster line it ended on, plus the IRQ's share of the frame.
+  `--asm`/`--define` must match the build the export used (default
+  RaistlinBars, realtime); make the export with `scripts/export-prg.js`.
 - `scripts/piano-write-timing.js <export.prg>` after changing when the Piano
   player writes its keyboard: runs the export in VICE with watchpoints on the
   keyboard's colour and screen RAM and reports the raster line of each write;

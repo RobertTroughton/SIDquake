@@ -129,23 +129,26 @@ attackRateHi: .fill 16, >min(65535, (MAX_BAR_HEIGHT * 256 * 20) / attackMs.get(i
 #endif
 
 #if SPECTROMETER_HARMONICS
-//; Harmonic series per waveform: (bar offset above the fundamental, weight in
-//; sixteenths of the fundamental's level) pairs, 0-terminated. Harmonic n sits
-//; log2(n) octaves up. Weights follow the waveforms' Fourier series: triangle
-//; odd harmonics at 1/n^2, sawtooth every harmonic at 1/n, a pulse of duty d
-//; |sin(pi*n*d)|/n relative to its fundamental (a square loses the even ones,
-//; a narrow pulse is rich in all of them). Noise has no fundamental: it
-//; spreads at 6/16 over the next NOISE_SPREAD bars instead (ClaimHarmonics).
+//; Harmonic series per waveform: (bar offset above the fundamental, shift)
+//; pairs, 0-terminated; the harmonic is claimed at the fundamental's level
+//; >> shift. Harmonic n sits log2(n) octaves up. The shifts are the nearest
+//; power of two to the waveforms' Fourier weights: triangle odd harmonics at
+//; 1/n^2, sawtooth every harmonic at 1/n, a pulse of duty d |sin(pi*n*d)|/n
+//; relative to its fundamental (a square loses the even ones, a narrow pulse
+//; is rich in all of them). Noise has no fundamental: it spreads at 3/8 over
+//; the next NOISE_SPREAD bars instead (ClaimHarmonics).
 .function harmOff(n) { .return round(log(n) / log(2) * HARMONIC_BAR_STEP) }
+//; Fourier weight in sixteenths -> shift (round(-log2(w/16))).
+.function harmShift(w) { .return round(-log(w / 16) / log(2)) }
 harmonicTable:
-hkTriangle:  .byte harmOff(3), 3, harmOff(5), 1, 0
-hkSawtooth:  .byte harmOff(2), 8, harmOff(3), 5, harmOff(4), 4, harmOff(5), 3
-             .byte harmOff(6), 3, harmOff(7), 2, harmOff(8), 2, 0
-hkSquare:    .byte harmOff(3), 5, harmOff(5), 3, harmOff(7), 2, 0
-hkPulse25:   .byte harmOff(2), 11, harmOff(3), 5, harmOff(5), 3, harmOff(6), 4
-             .byte harmOff(7), 2, 0
-hkPulseThin: .byte harmOff(2), 15, harmOff(3), 13, harmOff(4), 10, harmOff(5), 8
-             .byte harmOff(6), 5, harmOff(7), 2, 0
+hkTriangle:  .byte harmOff(3), harmShift(3), harmOff(5), harmShift(1), 0
+hkSawtooth:  .byte harmOff(2), harmShift(8), harmOff(3), harmShift(5), harmOff(4), harmShift(4), harmOff(5), harmShift(3)
+             .byte harmOff(6), harmShift(3), harmOff(7), harmShift(2), harmOff(8), harmShift(2), 0
+hkSquare:    .byte harmOff(3), harmShift(5), harmOff(5), harmShift(3), harmOff(7), harmShift(2), 0
+hkPulse25:   .byte harmOff(2), harmShift(11), harmOff(3), harmShift(5), harmOff(5), harmShift(3), harmOff(6), harmShift(4)
+             .byte harmOff(7), harmShift(2), 0
+hkPulseThin: .byte harmOff(2), harmShift(15), harmOff(3), harmShift(13), harmOff(4), harmShift(10), harmOff(5), harmShift(8)
+             .byte harmOff(6), harmShift(5), harmOff(7), harmShift(2), 0
 //; Waveform family (0 triangle, 1 saw) -> series. Pulse is resolved through
 //; pulseKernel, noise has no series.
 familyKernel: .byte hkTriangle - harmonicTable, hkSawtooth - harmonicTable
@@ -543,18 +546,19 @@ waveFamilyCur: .byte 0
 
 #if SPECTROMETER_HARMONICS
 //; X = fundamental bar, A = its level. Claims each harmonic of the voice's
-//; waveform at level * weight / 16, built from level/2, /4, /8 and /16 by the
-//; weight's bits. zpRegPtr still points at the voice (for the pulse width).
+//; waveform at level >> shift, inline (ClaimBarAtLevel's add, saturate and
+//; tag). zpRegPtr still points at the voice (for the pulse width).
 ClaimHarmonics:
     stx harmBase
+    sta harmL                   //; harmL+n = level >> n
     lsr
-    sta harmL1
+    sta harmL + 1
     lsr
-    sta harmL2
+    sta harmL + 2
     lsr
-    sta harmL3
+    sta harmL + 3
     lsr
-    sta harmL4
+    sta harmL + 4
     lda waveFamilyCur
     cmp #$18
     beq !noise+
@@ -581,33 +585,22 @@ ClaimHarmonics:
     adc harmBase
     cmp #NUM_FREQUENCY_BARS
     bcs !done+                  //; offsets ascend: the rest are off the right edge
-    tax
-    lda harmonicTable + 1, y
-    sta harmWeight
-    lda #$00
-    lsr harmWeight
-    bcc !b1+
-    clc
-    adc harmL4
-!b1:
-    lsr harmWeight
-    bcc !b2+
-    clc
-    adc harmL3
-!b2:
-    lsr harmWeight
-    bcc !b3+
-    clc
-    adc harmL2
-!b3:
-    lsr harmWeight
-    bcc !b4+
-    clc
-    adc harmL1
-!b4:
-    cmp #$00                    //; Z from the sum, not from the last shift
+    sta harmBar
+    ldx harmonicTable + 1, y
+    lda harmL, x                //; level >> shift
     beq !skip+
-    jsr ClaimBarAtLevel         //; preserves Y
+    ldx harmBar
+    clc
+    adc targetBarHeights, x
+    bcs !clamp+
+    cmp #MAX_BAR_HEIGHT
+    bcc !store+
+!clamp:
+    lda #MAX_BAR_HEIGHT
+!store:
+    sta targetBarHeights, x
+    lda waveFamilyCur
+    sta barWaveMap, x
 !skip:
     iny
     iny
@@ -615,26 +608,35 @@ ClaimHarmonics:
 !done:
     rts
 !noise:
-    lda harmL2                  //; 6/16 = 1/4 + 1/8
+    lda harmL + 2               //; 3/8 = 1/4 + 1/8
     clc
-    adc harmL3
+    adc harmL + 3
     beq !done-
+    sta harmBase
     ldy #NOISE_SPREAD
 !spread:
     inx
     cpx #NUM_FREQUENCY_BARS
     bcs !done-
-    jsr ClaimBarAtLevel
+    lda harmBase
+    clc
+    adc targetBarHeights, x
+    bcs !nclamp+
+    cmp #MAX_BAR_HEIGHT
+    bcc !nstore+
+!nclamp:
+    lda #MAX_BAR_HEIGHT
+!nstore:
+    sta targetBarHeights, x
+    lda waveFamilyCur
+    sta barWaveMap, x
     dey
     bne !spread-
     rts
 
 harmBase:   .byte 0
-harmWeight: .byte 0
-harmL1:     .byte 0
-harmL2:     .byte 0
-harmL3:     .byte 0
-harmL4:     .byte 0
+harmBar:    .byte 0
+harmL:      .fill 5, 0
 #endif
 
 #if SPECTROMETER_VOLUME

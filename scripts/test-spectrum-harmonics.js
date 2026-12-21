@@ -4,7 +4,8 @@
 // in the 6510 emulator and check what one voice claims.
 //
 //   harmonics  each waveform claims its fundamental bar at the envelope level
-//              and the bars of its harmonic series at level * weight / 16:
+//              and the bars of its harmonic series at level >> shift, the
+//              shift being the Fourier weight rounded to a power of two:
 //              a square has no even harmonics, a sawtooth has all of them,
 //              the pulse width picks the series, noise spreads evenly.
 //   volume     the $D418 nibble scales every claim; a chip whose volume has
@@ -34,7 +35,10 @@ const SERIES = {
     pulseThin: [[2, 15], [3, 13], [4, 10], [5, 8], [6, 5], [7, 2]],
 };
 
-// level * w / 16 the way the 6502 builds it: level/2, /4, /8, /16 by w's bits.
+// A Fourier weight in sixteenths rounded to the nearest power of two.
+const shift = (w) => Math.round(-Math.log2(w / 16));
+
+// level * w / 16 the way ScaleByVolume builds it: level/2, /4, /8, /16 by w's bits.
 function weigh(level, w) {
     let sum = 0;
     for (let bit = 3, part = level >> 1; bit >= 0; bit--, part >>= 1) {
@@ -49,7 +53,7 @@ function expected(level, series, base) {
     for (const [n, w] of series) {
         const o = off(n);
         if (base + o >= NUM_BARS) break;
-        want[base + o] = Math.min(MAX, want[base + o] + weigh(level, w));
+        want[base + o] = Math.min(MAX, want[base + o] + (level >> shift(w)));
     }
     return want;
 }
@@ -131,7 +135,7 @@ async function main() {
         const b = got.findIndex(v => v > 0);
         const want = new Array(NUM_BARS).fill(0);
         want[b] = MAX;
-        for (let o = 1; o <= 12 && b + o < NUM_BARS; o++) want[b + o] = weigh(MAX, 6);
+        for (let o = 1; o <= 12 && b + o < NUM_BARS; o++) want[b + o] = (MAX >> 2) + (MAX >> 3);
         check(got.every((v, i) => v === want[i]), 'noise spreads evenly over 12 bars',
             `got  ${got.join(',')}\n       want ${want.join(',')}`);
     }
