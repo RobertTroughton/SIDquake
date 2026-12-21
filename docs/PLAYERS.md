@@ -72,6 +72,11 @@ loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
 one register, in its ramp's middle colour. Height mode uses the height table's
 colours when it has four or fewer, otherwise four equal height bands, each in
 the colour at its middle. Modes 1 and 2 are static and still use colour RAM.
+`RenderBarsTo` draws a changed bar through one of four unrolled chains, one
+per selector, each reading a copy of the char map with that selector already
+applied (`barCharMapSel*`), so a row costs one load and one store.
+`scripts/bar-screen-check.js` compares both screen buffers in VICE with what a
+full redraw would draw.
 The colour sweep above is not reached in this player.
 
 ## Piano

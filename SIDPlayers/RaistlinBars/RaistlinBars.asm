@@ -347,6 +347,7 @@ previousColors:             .fill NUM_FREQUENCY_BARS, 255
 //; barSelEor values: selector ^ $c0.
 previousSelScreen0:         .fill NUM_FREQUENCY_BARS, 255
 previousSelScreen1:         .fill NUM_FREQUENCY_BARS, 255
+//; The selector of the bar RenderBarsTo is drawing.
 barSelEor:                  .byte $00
 useECM:                     .byte $00
 selByWave:                  .byte $00
@@ -778,10 +779,11 @@ RenderToScreen0:
 RenderToScreen1:
 	RenderBarsTo(SCREEN1_ADDRESS, previousHeightsScreen1, previousSelScreen1, 20)
 
-//; One screen buffer's bars: each bar whose height (or, in Voice Waveform mode,
-//; colour) changed since this buffer last had it drawn. barSelEor turns a bar
-//; char (224-253) into its ECM code: (char & $3f) | selector. It is $00 outside
-//; the ECM modes, leaving the chars as they are.
+//; One screen buffer's bars: each bar whose height or selector changed since
+//; this buffer last had it drawn. The selector (selEorOf: $c0, $80, $40, $00
+//; for background register 0-3; $00 outside the ECM modes) picks one of four
+//; unrolled chains, each reading a copy of the char map with that selector
+//; already applied (barCharMapSel*), so a row is one load and one store.
 .macro RenderBarsTo(screen, previousHeights, previousSel, reflectionChars) {
 	ldy #NUM_FREQUENCY_BARS
 !loop:
@@ -801,44 +803,64 @@ RenderToScreen1:
 	asl
 	asl
 	eor #$c0
-	cmp previousSel, y
-	sta previousSel, y
-	sta barSelEor
-	bne !draw+
-	txa
-	cmp previousHeights, y
-	beq !loop-
-	bne !draw+
+	jmp !gotSel+
 !byHeight:
 #endif
 	//; Height (or no ECM): the selector follows the height
+	lda heightSel, x
+!gotSel:
+	sta barSelEor
+	cmp previousSel, y
+	bne !draw+
 	txa
 	cmp previousHeights, y
 	beq !loop-
-	lda heightSel, x
-	sta barSelEor
 !draw:
 	txa
 	sta previousHeights, y
+	lda barSelEor
+	sta previousSel, y
+	asl
+	bcs !reg01+
+	asl
+	bcs !reg2+
+	jmp !reg3+
+!reg01:
+	asl
+	bcs !reg0+
+	jmp !reg1+
+!reg2:
+	BarChain(screen, barCharMapSel40, reflectionChars)
+	jmp !loop-
+!reg0:
+	BarChain(screen, barCharMapSelC0, reflectionChars)
+	jmp !loop-
+!reg1:
+	BarChain(screen, barCharMapSel80, reflectionChars)
+	jmp !loop-
+!reg3:
+	BarChain(screen, barCharMapSel00, reflectionChars)
+	jmp !loop-
+}
 
+//; One bar, all rows, from a char map with the selector applied. Adding
+//; reflectionChars after the selector is the same as before it: the bar chars'
+//; low five bits never carry into bits 6-7.
+.macro BarChain(screen, charMap, reflectionChars) {
 	.for (var line = 0; line < TOP_SPECTRUM_HEIGHT; line++) {
-		lda barCharacterMap - MAIN_BAR_OFFSET + (line * 8), x
-		eor barSelEor
+		lda charMap - MAIN_BAR_OFFSET + (line * 8), x
 		sta screen + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
-
 	txa
 	lsr
 	lsr
 	tax
 	clc
 	.for (var line = 0; line < BOTTOM_SPECTRUM_HEIGHT; line++) {
-		lda barCharacterMap - REFLECTION_OFFSET + (line * 8), x
+		lda charMap - REFLECTION_OFFSET + (line * 8), x
 		adc #reflectionChars
-		eor barSelEor
 		sta screen + ((SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1 - line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
-	jmp !loop-
 }
 
 //; =============================================================================
@@ -1142,6 +1164,25 @@ D018EcmValues:				.byte D018_ECM_0, D018_ECM_1
 barCharacterMap:
 	.fill 8, 225 + i
 	.fill MAX_BAR_HEIGHT, 233
+
+//; barCharacterMap with each ECM selector applied (RenderBarsTo); Sel00 is the
+//; plain map, used outside the ECM modes.
+	.fill MAX_BAR_HEIGHT, 224 ^ $00
+barCharMapSel00:
+	.fill 8, (225 + i) ^ $00
+	.fill MAX_BAR_HEIGHT, 233 ^ $00
+	.fill MAX_BAR_HEIGHT, 224 ^ $40
+barCharMapSel40:
+	.fill 8, (225 + i) ^ $40
+	.fill MAX_BAR_HEIGHT, 233 ^ $40
+	.fill MAX_BAR_HEIGHT, 224 ^ $80
+barCharMapSel80:
+	.fill 8, (225 + i) ^ $80
+	.fill MAX_BAR_HEIGHT, 233 ^ $80
+	.fill MAX_BAR_HEIGHT, 224 ^ $c0
+barCharMapSelC0:
+	.fill 8, (225 + i) ^ $c0
+	.fill MAX_BAR_HEIGHT, 233 ^ $c0
 
 //; =============================================================================
 //; DATA SECTION - Animation Data

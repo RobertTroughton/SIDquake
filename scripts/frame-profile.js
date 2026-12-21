@@ -115,7 +115,9 @@ function returnSites(ram, lo, hi, target) {
     return out;
 }
 
-(async () => {
+module.exports = { Monitor, assemble, findCodePage };
+
+if (require.main === module) (async () => {
     const args = process.argv.slice(2);
     const arg = (n, d) => { const a = args.find(x => x.startsWith('--' + n + '=')); return a ? a.slice(n.length + 3) : d; };
     const prg = args.find(a => !a.startsWith('--'));
