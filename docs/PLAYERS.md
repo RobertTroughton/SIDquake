@@ -60,6 +60,20 @@ frame call) is not nested again (`colourSweepBusy`).
 `scripts/bar-colour-timing.js` measures where the colour writes land;
 `scripts/frame-profile.js` reports the line each routine ends on.
 
+RaistlinBars draws the two dynamic colour modes (0 Height, 3 Voice Waveform)
+in extended colour mode and never writes colour RAM for them. Its bar chars
+are copied inverted into a second charset (`ECM_CHARSET_BANK`, chars 32 up), so
+a bar's pixels are 0-bits and take the background register its char code
+selects (bits 6-7: `$d021`-`$d024`); colour RAM under the spectrum holds the
+screen background, which the 1-bits show. The bar colour is part of the char
+code, so it is double-buffered with the bars. `EcmOnHandler` turns ECM on and
+loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
+`BarColourHandler` turns it off below. Waveform mode gives each waveform family
+one register, in its ramp's middle colour. Height mode uses the height table's
+colours when it has four or fewer, otherwise four equal height bands, each in
+the colour at its middle. Modes 1 and 2 are static and still use colour RAM.
+The colour sweep above is not reached in this player.
+
 ## Piano
 
 `SIDPlayers/Piano/Piano.asm`: the RaistlinBarsWithLogo logo split (10 art rows

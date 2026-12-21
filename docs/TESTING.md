@@ -89,7 +89,9 @@ isn't a dependency (`npm install --no-save playwright`):
 
 To make a `.prg` without the browser UI (for a demo, or to run in VICE):
 `node scripts/export-prg.js <tune in SID/> <visualizer id> <out.prg> [method]`,
-the same headless export the seam scripts use.
+the same headless export the seam scripts use. `--opt=<id>=<value>` sets an
+option control by its element id first, e.g. `--opt=colorEffect=0` for a bar
+player's height colour mode.
 
 ## Raster splits (VICE)
 

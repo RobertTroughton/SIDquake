@@ -154,6 +154,27 @@ async function exportPRG(opts) {
         await page.waitForTimeout(500);
     }
 
+    // Option controls by element id (e.g. { colorEffect: 0 }), set the way the
+    // Studio panel sets them, so the export reads them like a user's choice.
+    if (opts.options) {
+        const missing = await page.evaluate((o) => {
+            const gone = [];
+            for (const [id, v] of Object.entries(o)) {
+                const el = document.getElementById(id);
+                if (!el) { gone.push(id); continue; }
+                el.value = String(v);
+                el.dataset.userSelected = 'true';
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            return gone;
+        }, opts.options);
+        if (missing.length) {
+            await browser.close(); server.close();
+            throw new Error('no option control for: ' + missing.join(', '));
+        }
+        await page.waitForTimeout(500);
+    }
+
     // Take the bytes straight out of the exporter rather than off a download.
     const out = await page.evaluate(async () => {
         const ui = window.uiController;
