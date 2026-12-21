@@ -8,7 +8,8 @@
  * for each buffer rebuilds every bar cell from the player's own record of
  * what it drew there (previousHeightsScreen0/1, previousSelScreen0/1): row b
  * from the bottom is empty below height 8b, a partial char to 8b+7, full
- * above; RaistlinBars' reflection reads height >> 2, RaistlinMirrorBars' lower
+ * above; RaistlinBars' reflection reads height >> 2 (RaistlinBarsWithLogo's
+ * height >> 1), RaistlinMirrorBars' lower
  * half mirrors the upper one (chars + 10); the ECM selector is applied last.
  * A renderer that skips or misdraws a cell shows up as a wrong cell.
  *
@@ -29,9 +30,9 @@ const { Monitor, assemble, findCodePage } = require('./frame-profile.js');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // Each player's .asm constants.
 const PLAYERS = {
-    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', top: 11, bottom: 3, startLine: 6 },
+    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', top: 11, bottom: 3, startLine: 6, reflectionShift: 2 },
     mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', top: 7, bottom: 0, startLine: 5 },
-    barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', top: 8, bottom: 3, startLine: 12 },
+    barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', top: 8, bottom: 3, startLine: 12, reflectionShift: 1 },
     mirrorlogo: { asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', top: 5, bottom: 0, startLine: 12 }
 };
 const BARS = 40, COLUMN = (40 - BARS) / 2;
@@ -46,7 +47,7 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
     const samples = Number((args.find(a => a.startsWith('--samples=')) || '--samples=20').slice(10));
     const mirror = args.includes('--mirror');
     const player = (mirror ? 'mirror' : 'bars') + (args.includes('--logo') ? 'logo' : '');
-    const { asm, top: TOP, bottom: BOTTOM, startLine: START_LINE } = PLAYERS[player];
+    const { asm, top: TOP, bottom: BOTTOM, startLine: START_LINE, reflectionShift } = PLAYERS[player];
     const MAX_HEIGHT = TOP * 8 - 1, MAIN_OFFSET = MAX_HEIGHT - 7, REFLECTION_OFFSET = BOTTOM * 8 - 7;
 
     const { bin, syms } = assemble(asm, defines);
@@ -67,7 +68,15 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
         await mon.cmd(`bsave "${dump}" 0 0000 ffff`, 10000);
         let ram = fs.readFileSync(dump);
         const shift = findCodePage(ram, bin).page - 0x1000;
-        const at = (label) => syms[label] + shift;
+        // RaistlinBarsWithLogo keeps its previous* arrays in screen 1's logo
+        // rows (from sidRegisterMirror on), which move with the graphics bank,
+        // not the code.
+        let screen1 = null;
+        const at = (label) => {
+            const a = syms[label], m = syms.sidRegisterMirror;
+            if (screen1 !== null && m !== undefined && a >= m && a < m + 0x400) return a - m + screen1;
+            return a + shift;
+        };
         await mon.cmd('break ' + at('RenderBars').toString(16));
         for (let s = 0; s < samples; s++) {
             // A varying gap, so the samples don't lock to one phase of the tune.
@@ -78,6 +87,7 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
             const io = await mon.cmd('io dd00');
             const dd00 = parseInt((/C:dd00\s+([0-9a-f]{2})/i.exec(io) || [0, '03'])[1], 16);
             const bank = (3 - (dd00 & 3)) * 0x4000;
+            screen1 = bank + (ram[at('D018Values') + 1] >> 4) * 0x400;
             for (let b = 0; b < 2; b++) {
                 const screen = bank + (ram[at('D018Values') + b] >> 4) * 0x400;
                 for (let x = 0; x < BARS; x++) {
@@ -97,7 +107,7 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
                         if (mirror) check(2 * TOP - 1 - line, (c + MIRROR_CHARS) ^ sel, 'mirrored row ' + line);
                     }
                     for (let line = 0; line < BOTTOM; line++) {
-                        const want = ((barChar((h >> 2) + 8 * line - REFLECTION_OFFSET) + REFLECTION_CHARS[b]) & 0xff) ^ sel;
+                        const want = ((barChar((h >> reflectionShift) + 8 * line - REFLECTION_OFFSET) + REFLECTION_CHARS[b]) & 0xff) ^ sel;
                         check(TOP + BOTTOM - 1 - line, want, 'reflection ' + line);
                     }
                 }

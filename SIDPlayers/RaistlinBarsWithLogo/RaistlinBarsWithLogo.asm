@@ -163,6 +163,23 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 .const D018_VALUE_1						= (SCREEN1_BANK * 16) + (CHARSET_BANK * 2)
 .const D018_VALUE_BITMAP				= (SCREEN0_BANK * 16) + (BITMAP_BANK * 8)
 
+//; ECM spectrum (colour modes 0 Height and 3 Voice Waveform). In extended
+//; colour mode a char's 0-bits take the background register ($d021-$d024)
+//; that its code's top two bits pick, and its 1-bits the colour RAM, so each
+//; bar's colour lives in its screen codes: double-buffered with them, and the
+//; colour RAM is written once. The bars use inverted copies of the bar chars
+//; (224-253) at the same low six bits (32-61) of their own charset, in the
+//; lower half of the bank (the upper half is the logo, screens and font);
+//; colour RAM is the spectrum background from ECM_FIRST_ROW to ECM_LAST_ROW.
+//; ECM goes on at the logo split and off at the end of the reflection's last
+//; line, between it and the title row (EcmOffHandler).
+.const ECM_CHARSET_BANK					= 1 //; +$0800-$0FFF; only chars 32-61 ($0900-$09EF)
+.const ECM_CHARSET_ADDRESS				= VIC_BANK_ADDRESS + (ECM_CHARSET_BANK * $800)
+.const D018_ECM_0						= (SCREEN0_BANK * 16) + (ECM_CHARSET_BANK * 2)
+.const D018_ECM_1						= (SCREEN1_BANK * 16) + (ECM_CHARSET_BANK * 2)
+.const ECM_FIRST_ROW					= LOGO_HEIGHT
+.const ECM_LAST_ROW						= SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1
+
 //; Calculated bar values
 .const MAX_BAR_HEIGHT					= TOP_SPECTRUM_HEIGHT * 8 - 1
 .const WATER_REFLECTION_HEIGHT			= BOTTOM_SPECTRUM_HEIGHT * 8
@@ -243,6 +260,15 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; before the frame music call (which may nest into the sweep).
 .const BAR_COLOUR_LINE = 50 + (SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT) * 8 + 1
 .assert "colour sweep before the music call", BAR_COLOUR_LINE < MUSIC_SYNC_LINE, true
+//; ECM off: the spectrum's last line runs straight into the title row (a
+//; badline), so the writes go between the end of that line's display and the
+//; title row's first fetch. EcmOffHandler is armed ECM_OFF_ARM_LINES early,
+//; to absorb a late entry, polls for the last line, then waits
+//; ECM_OFF_DELAY_NOPS nops (scripts/seam-latency.js --watch=ecmoff measures
+//; where the writes land).
+.const ECM_OFF_LINE = BAR_COLOUR_LINE - 1
+.const ECM_OFF_ARM_LINES = 2
+.const ECM_OFF_DELAY_NOPS = 16
 //; Lines a bar's colour may be written on: from BAR_COLOUR_LINE (the first line
 //; below the spectrum) round the frame to COLOUR_STOP_LINE, a few lines above
 //; the logo split (one bar's writes take a line or two, more across a badline,
@@ -400,6 +426,29 @@ DrawSongLength:
 .label previousHeightsScreen0   = SCREEN1_ADDRESS + SIDMIRROR_SIZE          //; 40 bytes
 .label previousHeightsScreen1   = SCREEN1_ADDRESS + SIDMIRROR_SIZE + 40     //; 40 bytes
 .label previousColors           = SCREEN1_ADDRESS + SIDMIRROR_SIZE + 80     //; 40 bytes
+//; ECM selectors last drawn per buffer (see ECM_CHARSET_BANK).
+.label previousSelScreen0       = SCREEN1_ADDRESS + SIDMIRROR_SIZE + 120    //; 40 bytes
+.label previousSelScreen1       = SCREEN1_ADDRESS + SIDMIRROR_SIZE + 160    //; 40 bytes
+.assert "previous* arrays stay in screen 1's logo rows", SIDMIRROR_SIZE + 200 <= LOGO_HEIGHT * 40, true
+
+//; ECM selector state. A selector is the value of a bar char's top two bits:
+//; $c0, $80, $40, $00 for background register 0-3 (selEorOf), $00 outside
+//; the ECM modes.
+//; The selector of the bar RenderBarsTo is drawing.
+barSelEor:                  .byte $00
+useECM:                     .byte $00
+selByWave:                  .byte $00
+ecmCount:                   .byte $00
+ecmColours:                 .fill 4, $00
+heightSel:                  .fill MAX_BAR_HEIGHT + 1, $00
+//; Selector for background registers 0-3
+selEorOf:                   .byte $c0, $80, $40, $00
+//; Height bands for palettes with more than four colours
+heightBand:                 .fill MAX_BAR_HEIGHT + 1, floor(i * 4 / (MAX_BAR_HEIGHT + 1))
+//; What the logo split writes to $d011 and $d021: ECM and register 0's
+//; colour in the ECM modes, else char mode and the spectrum background.
+splitD011:                  .byte $1b
+splitD021:                  .byte $00
 
 //; =============================================================================
 //; INITIALIZATION
@@ -456,12 +505,13 @@ Initialize:
 
 	//; The previous* arrays live where the logo colour data was loaded; mark
 	//; every entry dirty now that DrawScreens has copied the colours out.
-	ldy #(3 * NUM_FREQUENCY_BARS) - 1
+	ldy #(5 * NUM_FREQUENCY_BARS) - 1
 	lda #$ff
 !loop:
 	sta previousHeightsScreen0, y
 	dey
-	bpl !loop-
+	cpy #$ff
+	bne !loop-
 
 #if SPECTROMETER_BAKED
 	jsr InitBaked
@@ -627,6 +677,10 @@ MusicFrameHandler:
 
 	ldy currentScreenBuffer
 	lda D018Values, y
+	ldx useECM
+	beq !noEcm+
+	lda D018EcmValues, y
+!noEcm:
 	sta SpectrometerD018 + 1
 
 	//; Armed on the curtain's first blocked line (CURTAIN_TOP_BLOCK_LINE): the
@@ -762,8 +816,8 @@ colourSweepBusy: .byte 0
 //; curtain's first blocked line; the two blocked lines hide the register
 //; burst (any entry jitter included), then the sprites flip to water duty.
 SpectrometerDisplayIRQ:
-	lda #$1b
-	ldx spectrometerBgColor
+	lda splitD011
+	ldx splitD021
 SpectrometerD018:
 	ldy #$00
 	sta $d011
@@ -772,8 +826,44 @@ SpectrometerD018:
 	lda #$08
 	sta $d016
 
+	//; ECM's other three bar colours. The row above the spectrum is blank,
+	//; and blank cells show the colour RAM in either mode, so these may land
+	//; anywhere in it.
+	lda useECM
+	beq !noEcm+
+	lda ecmColours + 1
+	sta $d022
+	lda ecmColours + 2
+	sta $d023
+	lda ecmColours + 3
+	sta $d024
+	jsr ApplyWaterSprites
+	SetNextRasterEvent(ECM_OFF_LINE - ECM_OFF_ARM_LINES, EcmOffHandler)
+	jmp ExitIRQ
+!noEcm:
+
 	jsr ApplyWaterSprites
 
+	SetNextRasterEvent(CURTAIN_ARM_LINE, CurtainArmIRQ)
+	jmp ExitIRQ
+
+//; ECM off, the font back and the spectrum background, at the end of the
+//; spectrum's last line (see ECM_OFF_LINE): the first write lands after that
+//; line's last pixel and the last before the title row's first fetch. Masked
+//; throughout; a late entry skips the wait and writes at once.
+EcmOffHandler:
+	lda #ECM_OFF_LINE - 1
+!wait:
+	cmp $d012
+	bcs !wait-
+	ldy currentScreenBuffer
+	ldx D018Values, y
+	ldy spectrometerBgColor
+	lda #$1b
+	.fill ECM_OFF_DELAY_NOPS, $ea
+	sty $d021
+	sta $d011
+	stx $d018
 	SetNextRasterEvent(CURTAIN_ARM_LINE, CurtainArmIRQ)
 	jmp ExitIRQ
 
@@ -787,6 +877,10 @@ CurtainArmIRQ:
 	cli
 	jsr UpdateSprites
 	sei
+	//; Every dynamic colour mode draws in ECM, so no colour RAM needs
+	//; sweeping: BarColourSweep, UpdateBarColors and the main loop's fallback
+	//; are no longer reached.
+	jmp ExitIRQ
 	//; Then the colour RAM: colour RAM is shared between the two screen
 	//; buffers, so it can't be double-buffered away; sweeping it from here,
 	//; below the spectrum, keeps the writes out of the bars however long the
@@ -838,8 +932,8 @@ BarColourSweep:
 //; =============================================================================
 
 RenderBars:
-	//; Colour RAM updates live in UpdateBarColors (swept from a raster event
-	//; below the spectrum); here we only draw chars into the off-screen buffer.
+	//; Only chars are drawn, into the off-screen buffer: in the dynamic colour
+	//; modes the colour is in the screen codes (ECM).
 	lda currentScreenBuffer
 	beq !renderScreen1+
 
@@ -849,36 +943,17 @@ RenderBars:
 	jmp RenderToScreen1
 
 RenderToScreen0:
-	ldy #NUM_FREQUENCY_BARS
-!loop:
-	dey
-	bpl !continue+
-	rts
-!continue:
-
-	lda smoothedHeights, y
-	cmp previousHeightsScreen0, y
-	beq !loop-
-	sta previousHeightsScreen0, y
-	tax
-
-	.for (var line = 0; line < TOP_SPECTRUM_HEIGHT; line++) {
-		lda barCharacterMap - MAIN_BAR_OFFSET + (line * 8), x
-		sta SCREEN0_ADDRESS + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
-	}
-
-	txa
-	lsr
-	tax
-	.for (var line = 0; line < BOTTOM_SPECTRUM_HEIGHT; line++) {
-		lda barCharacterMap - REFLECTION_OFFSET + (line * 8), x
-		clc
-		adc #10
-		sta SCREEN0_ADDRESS + ((SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1 - line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
-	}
-	jmp !loop-
+	RenderBarsTo(SCREEN0_ADDRESS, previousHeightsScreen0, previousSelScreen0, 10)
 
 RenderToScreen1:
+	RenderBarsTo(SCREEN1_ADDRESS, previousHeightsScreen1, previousSelScreen1, 20)
+
+//; One screen buffer's bars: each bar whose height or selector changed since
+//; this buffer last had it drawn. The selector (selEorOf: $c0, $80, $40, $00
+//; for background register 0-3; $00 outside the ECM modes) picks one of four
+//; unrolled chains, each reading a copy of the char map with that selector
+//; already applied (barCharMapSel*), so a row is one load and one store.
+.macro RenderBarsTo(screen, previousHeights, previousSel, reflectionChars) {
 	ldy #NUM_FREQUENCY_BARS
 !loop:
 	dey
@@ -886,27 +961,74 @@ RenderToScreen1:
 	rts
 !continue:
 
-	lda smoothedHeights, y
-	cmp previousHeightsScreen1, y
+	ldx smoothedHeights, y
+#if !SPECTROMETER_BAKED
+	lda selByWave
+	beq !byHeight+
+	//; Voice Waveform: the selector is the bar's waveform family (tag << 3)
+	lda barWaveMap, y
+	asl
+	asl
+	asl
+	eor #$c0
+	jmp !gotSel+
+!byHeight:
+#endif
+	//; Height (or no ECM): the selector follows the height
+	lda heightSel, x
+!gotSel:
+	sta barSelEor
+	cmp previousSel, y
+	bne !draw+
+	txa
+	cmp previousHeights, y
 	beq !loop-
-	sta previousHeightsScreen1, y
-	tax
+!draw:
+	txa
+	sta previousHeights, y
+	lda barSelEor
+	sta previousSel, y
+	asl
+	bcs !reg01+
+	asl
+	bcs !reg2+
+	jmp !reg3+
+!reg01:
+	asl
+	bcs !reg0+
+	jmp !reg1+
+!reg2:
+	BarChain(screen, barCharMapSel40, reflectionChars)
+	jmp !loop-
+!reg0:
+	BarChain(screen, barCharMapSelC0, reflectionChars)
+	jmp !loop-
+!reg1:
+	BarChain(screen, barCharMapSel80, reflectionChars)
+	jmp !loop-
+!reg3:
+	BarChain(screen, barCharMapSel00, reflectionChars)
+	jmp !loop-
+}
 
+//; One bar, all rows, from a char map with the selector applied. Adding
+//; reflectionChars after the selector is the same as before it: the bar chars'
+//; low five bits never carry into bits 6-7.
+.macro BarChain(screen, charMap, reflectionChars) {
 	.for (var line = 0; line < TOP_SPECTRUM_HEIGHT; line++) {
-		lda barCharacterMap - MAIN_BAR_OFFSET + (line * 8), x
-		sta SCREEN1_ADDRESS + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
+		lda charMap - MAIN_BAR_OFFSET + (line * 8), x
+		sta screen + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
-
 	txa
 	lsr
 	tax
+	clc
 	.for (var line = 0; line < BOTTOM_SPECTRUM_HEIGHT; line++) {
-		lda barCharacterMap - REFLECTION_OFFSET + (line * 8), x
-		clc
-		adc #20
-		sta SCREEN1_ADDRESS + ((SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1 - line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
+		lda charMap - REFLECTION_OFFSET + (line * 8), x
+		adc #reflectionChars
+		sta screen + ((SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1 - line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
-	jmp !loop-
+}
 
 //; =============================================================================
 //; SPRITE ANIMATION
@@ -1069,17 +1191,19 @@ DrawScreens:
 
 //; InitializeColors - Set up color RAM for static color effect modes
 InitializeColors:
-	//; Modes 0 (Height) and 3 (Voice Waveform) = dynamic, nothing to init
+	lda spectrometerBgColor
+	sta splitD021
+	//; Modes 0 (Height) and 3 (Voice Waveform) = dynamic, drawn in ECM
 	lda colorEffectMode
-	beq !done+
+	beq !ecm+
 	cmp #3
-	beq !done+
+	beq !ecm+
 
 	cmp #2
 	bne !rowModes+
 	jmp !columnMode+
-!done:
-	rts
+!ecm:
+	jmp InitializeECM
 
 !rowModes:
 	//; Mode 1 (Fixed Gradient) - per-row colours
@@ -1111,6 +1235,94 @@ InitializeColors:
 	}
 	dex
 	bpl !colLoop-
+	rts
+
+//; ECM setup for the dynamic colour modes (see ECM_CHARSET_BANK).
+InitializeECM:
+	lda #$01
+	sta useECM
+	lda #$5b
+	sta splitD011
+
+	//; Inverted bar chars: the bar pixels become 0-bits, which show the
+	//; background register the code picks.
+	ldx #$00
+!copy:
+	lda CHARSET_ADDRESS + (224 * 8), x
+	eor #$ff
+	sta ECM_CHARSET_ADDRESS + (32 * 8), x
+	inx
+	cpx #BAR_STYLE_SIZE_WATER
+	bne !copy-
+
+	//; Colour RAM over the rows shown in ECM: the spectrum background, which
+	//; the 1-bits show.
+	lda spectrometerBgColor
+	ldx #39
+!fill:
+	.for (var row = ECM_FIRST_ROW; row <= ECM_LAST_ROW; row++) {
+		sta $d800 + (row * 40), x
+	}
+	dex
+	bpl !fill-
+
+#if !SPECTROMETER_BAKED
+	lda colorEffectMode
+	cmp #3
+	bne !byHeight+
+	//; Voice Waveform: one register per waveform family, in the colour of the
+	//; family's middle level (the top level of every default ramp is white).
+	inc selByWave
+	.for (var f = 0; f < 4; f++) {
+		lda heightToColor + (f * 8) + (((MAX_BAR_HEIGHT >> WAVE_LEVEL_SHIFT) + 1) / 2)
+		sta ecmColours + f
+	}
+	jmp !done+
+!byHeight:
+#endif
+	//; Height: the height table's colours in order of first appearance, one
+	//; register each, when there are no more than four.
+	ldy #$00
+!height:
+	lda heightToColor, y
+	ldx #$00
+!find:
+	cpx ecmCount
+	beq !new+
+	cmp ecmColours, x
+	beq !found+
+	inx
+	bne !find-
+!new:
+	cpx #4
+	beq !bands+
+	sta ecmColours, x
+	inc ecmCount
+!found:
+	lda selEorOf, x
+	sta heightSel, y
+	iny
+	cpy #MAX_BAR_HEIGHT + 1
+	bne !height-
+	jmp !done+
+
+	//; More than four: four equal height bands, each in the colour at its
+	//; middle.
+!bands:
+	.for (var b = 0; b < 4; b++) {
+		lda heightToColor + floor((2 * b + 1) * (MAX_BAR_HEIGHT + 1) / 8)
+		sta ecmColours + b
+	}
+	ldy #MAX_BAR_HEIGHT
+!band:
+	ldx heightBand, y
+	lda selEorOf, x
+	sta heightSel, y
+	dey
+	bpl !band-
+!done:
+	lda ecmColours + 0
+	sta splitD021
 	rts
 
 SetupMusic:
@@ -1174,6 +1386,7 @@ currentScreenBuffer:		.byte $00
 spriteAnimationIndex:		.byte $00
 
 D018Values:					.byte D018_VALUE_0, D018_VALUE_1
+D018EcmValues:				.byte D018_ECM_0, D018_ECM_1
 
 //; =============================================================================
 //; DATA SECTION - Display Mapping
@@ -1181,10 +1394,30 @@ D018Values:					.byte D018_VALUE_0, D018_VALUE_1
 
 //; Clamp padding sized to the actual index range: main bars index
 //; [-MAIN_BAR_OFFSET .. MAX_BAR_HEIGHT] relative to barCharacterMap.
+//; Not read since RenderBarsTo draws from the per-selector copies below.
 	.fill MAIN_BAR_OFFSET, 224
 barCharacterMap:
 	.fill 8, 225 + i
 	.fill MAX_BAR_HEIGHT - 7, 233
+
+//; barCharacterMap with each ECM selector applied (RenderBarsTo); Sel00 is the
+//; plain map, used outside the ECM modes.
+	.fill MAIN_BAR_OFFSET, 224 ^ $00
+barCharMapSel00:
+	.fill 8, (225 + i) ^ $00
+	.fill MAX_BAR_HEIGHT - 7, 233 ^ $00
+	.fill MAIN_BAR_OFFSET, 224 ^ $40
+barCharMapSel40:
+	.fill 8, (225 + i) ^ $40
+	.fill MAX_BAR_HEIGHT - 7, 233 ^ $40
+	.fill MAIN_BAR_OFFSET, 224 ^ $80
+barCharMapSel80:
+	.fill 8, (225 + i) ^ $80
+	.fill MAX_BAR_HEIGHT - 7, 233 ^ $80
+	.fill MAIN_BAR_OFFSET, 224 ^ $c0
+barCharMapSelC0:
+	.fill 8, (225 + i) ^ $c0
+	.fill MAX_BAR_HEIGHT - 7, 233 ^ $c0
 
 //; =============================================================================
 #endif // !GFX_DONOR (code)
@@ -1234,6 +1467,10 @@ barCharacterMap:
 
 * = CHARSET_ADDRESS + (224 * 8) "Bar Chars"
 //; Filled at build time by the web app based on BarStyle selection
+	.fill BAR_STYLE_SIZE_WATER, $00
+
+* = ECM_CHARSET_ADDRESS + (32 * 8) "ECM Bar Chars"
+//; Inverted copies of the bar chars, made by InitializeECM.
 	.fill BAR_STYLE_SIZE_WATER, $00
 
 * = SCREEN0_ADDRESS "Screen 0"

@@ -110,7 +110,8 @@ by two scripts that export a real `.prg` and run it in VICE
 - `scripts/seam-latency.js` breaks on the split handler's `$d011` write to
   report how many cycles of margin the switch has left (`--watch=curtain` reads
   sprite 0's Y there instead, i.e. whether the curtain that hides the switch was
-  up at all).
+  up at all; `--watch=ecmoff` reports where RaistlinBarsWithLogo's ECM-off
+  writes land between the spectrum's last line and the title row).
 
 Both take `--method` (which bar data to export with) and share
 `scripts/lib/seam-lib.js`. Run them after touching a logo player's split, with

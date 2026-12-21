@@ -60,8 +60,8 @@ frame call) is not nested again (`colourSweepBusy`).
 `scripts/bar-colour-timing.js` measures where the colour writes land;
 `scripts/frame-profile.js` reports the line each routine ends on.
 
-RaistlinBars, RaistlinMirrorBars and RaistlinMirrorBarsWithLogo draw the two dynamic colour modes (0 Height,
-3 Voice Waveform) in extended colour mode and never writes colour RAM for them. Its bar chars
+All four Raistlin bar players draw the two dynamic colour modes (0 Height,
+3 Voice Waveform) in extended colour mode and never write colour RAM for them. Their bar chars
 are copied inverted into a second charset (`ECM_CHARSET_BANK`, chars 32 up), so
 a bar's pixels are 0-bits and take the background register its char code
 selects (bits 6-7: `$d021`-`$d024`); colour RAM under the spectrum holds the
@@ -82,7 +82,14 @@ VIC bank (+$0900; the upper half is logo, screens and font), declared to the
 exporter as `extraGraphics`. Its logo split (`SpectrometerDisplayIRQ`) turns
 ECM on with the char-mode switch and loads `$d022`-`$d024` in the blank row
 above the spectrum; `EcmOffHandler` turns it off in the blank row below, above
-the title. `scripts/bar-screen-check.js` compares both screen buffers in VICE
+the title. RaistlinBarsWithLogo does the same (chars at +$0900-$09EF), but
+its spectrum has no blank row below: the reflection's last line (234) runs
+into the title row (235, a badline). Its `EcmOffHandler` is armed two lines
+early, polls for line 234, waits `ECM_OFF_DELAY_NOPS` and makes its three
+writes between that line's last pixel and the title row's first fetch;
+`scripts/seam-latency.js --watch=ecmoff` measures where they land. The ECM
+setting skips the colour sweep at the tail of `CurtainArmIRQ`.
+`scripts/bar-screen-check.js` compares both screen buffers in VICE
 with what a full redraw would draw. The colour sweep above is not reached in
 these players.
 
