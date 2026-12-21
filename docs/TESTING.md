@@ -97,6 +97,9 @@ To make a `.prg` without the browser UI (for a demo, or to run in VICE):
 the same headless export the seam scripts use. `--opt=<id>=<value>` sets an
 option control by its element id first, e.g. `--opt=colorEffect=0` for a bar
 player's height colour mode; `--logo=<png>` drops a logo on a logo player.
+With `--opt=envelope=auto` (the default) on a live bar player it prints the
+Bar Motion choice and the estimated dropped redraws with and without the
+envelope.
 
 ## Raster splits (VICE)
 

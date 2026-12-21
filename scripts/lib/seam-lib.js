@@ -62,6 +62,7 @@ async function exportPRG(opts) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => { if (m.text().startsWith('Envelope ')) console.log('  ' + m.text()); });
 
     await page.goto(base, { waitUntil: 'load' });
     await page.waitForFunction(() => window.uiController, null, { timeout: 60000 });
