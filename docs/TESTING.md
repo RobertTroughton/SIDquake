@@ -13,6 +13,9 @@ the exporter must agree byte-for-byte:
 - `scripts/test-spectrum-harmonics.js`: the live ADSR bar analysis's
   per-waveform harmonic series, the octave ghosts the players use in its place,
   and the `$D418` volume scale, from one voice in the register mirror.
+- `scripts/test-frame-budget.js`: `public/frame-budget.js`, the per-frame play
+  cycles it reads off the analyser, the redraw rate it steps through them and
+  the rule that leaves the note envelope out.
 - `scripts/test-timer-layout.js`: calls each assembled player's timer routines
   and diffs memory to check where the play-time clock lands.
 
@@ -128,6 +131,11 @@ band and hides anything that goes wrong at its bottom edge.
   cycles and the raster line it ended on, plus the IRQ's share of the frame.
   `--asm`/`--define` must match the build the export used (default
   RaistlinBars, realtime); make the export with `scripts/export-prg.js`.
+- `scripts/calibrate-frame-budget.js [--configs=..] [--tunes=..] [--work=dir] [--jobs=2]`
+  after changing a live bar player's interrupt or redraw cost: profiles every
+  bar player, method and envelope setting on a set of tunes from `SID/` (an
+  hour or so), prints measured against predicted redraw rates and the
+  `frameBudget` blocks for the configs. Runs are cached in `--work`.
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`
   after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer
   (`--logo` for the WithLogo player): stops the export in VICE between

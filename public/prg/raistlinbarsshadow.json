@@ -253,6 +253,26 @@
       "label": "Border Colour",
       "type": "colorPicker",
       "default": 0
+    },
+    {
+      "id": "envelope",
+      "label": "Bar Motion",
+      "type": "select",
+      "default": "auto",
+      "values": [
+        {
+          "value": "auto",
+          "label": "Automatic: the smoothest for this tune"
+        },
+        {
+          "value": "on",
+          "label": "Follow each note's rise and fade"
+        },
+        {
+          "value": "off",
+          "label": "Jump to each note's level (lighter on the C64)"
+        }
+      ]
     }
   ],
   "spectrometerShadow": true,
@@ -261,5 +281,23 @@
   "relocBaseLayout": "bank4000",
   "relocCodeBase": "prg/RaistlinBarsShadow-code.bin",
   "relocCodeTable": "prg/raistlinbarsshadow.codereloc.json",
+  "relocCodeBaseNoEnv": "prg/RaistlinBarsNoEnvShadow-code.bin",
+  "relocCodeTableNoEnv": "prg/raistlinbarsnoenvshadow.codereloc.json",
+  "frameBudget": {
+    "on": {
+      "fixed": 2048,
+      "perChip": 1845,
+      "peek": 0,
+      "renderCycles": 9800,
+      "frameCycles": 17900
+    },
+    "off": {
+      "fixed": 1691,
+      "perChip": 1522,
+      "peek": 0,
+      "renderCycles": 8700,
+      "frameCycles": 19650
+    }
+  },
   "maxSIDChips": 4
 }

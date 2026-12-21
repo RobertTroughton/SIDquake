@@ -25,6 +25,25 @@ the peek advances nothing. The peeked SID registers are mirrored to
 voice frequency + envelope into bar targets. Correct but costs two play calls
 plus the per-frame memory save/restore.
 
+### Note envelope on or off (live analysis, methods a and b)
+
+Each live bar player ships a second build with `-define SPECTROMETER_NO_ADSR`
+(`*NoEnv-code.bin`, `relocCodeBaseNoEnv` in the config): bars jump to each
+note's sustain level and fall at the voice's release rate, with no envelope
+and no volume scaling, for less analysis time and fewer redrawn bars. The
+"Bar Motion" option picks it: on, off, or automatic. Automatic
+(`chooseEnvelope` in `prg-builder.js`, `public/frame-budget.js`) runs the
+tune's play routine on the analyser CPU for about 30 seconds, records each
+frame's play cycles, and steps a model of the player's frame through them
+(interrupt work from `frameBudget` in the config, then the main loop's redraw
+in what the VIC leaves of the frame)
+to estimate the share of frames that miss a bar redraw with the envelope and
+without it. It leaves the envelope out only when it misses more than 15% of
+redraws and the lighter build would miss no more than 15%; when both miss more,
+something else is the bottleneck and the envelope stays. The `frameBudget`
+figures are measured in VICE by `scripts/calibrate-frame-budget.js`, which also
+prints the measured rate against the predicted one for each tune.
+
 ### How a voice spreads over the bars (live analysis, methods a and b)
 
 The RaistlinBars family runs the ADSR simulation (`SPECTROMETER_ADSR`) with

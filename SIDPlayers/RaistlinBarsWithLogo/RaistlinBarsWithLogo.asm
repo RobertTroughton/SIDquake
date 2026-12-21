@@ -222,7 +222,12 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; ADSR simulation and the freqtable it uses are dropped (they also free the
 //; room the baked decode tables need in this otherwise-full bank).
 #if !SPECTROMETER_BAKED
+//; -define SPECTROMETER_NO_ADSR builds the lighter analysis instead (bars snap
+//; to each note's sustain level; no envelope or volume): the exporter picks it
+//; when the envelope would cost the tune its frame rate (relocCodeBaseNoEnv).
+#if !SPECTROMETER_NO_ADSR
 #define SPECTROMETER_ADSR
+#endif
 //; Claims scaled by $D418 volume - see INC/spectrometer.asm. Each claim
 //; casts octave ghosts (SPECTROMETER_HARMONICS is left off: its per-waveform
 //; series cost more analysis time than it showed).

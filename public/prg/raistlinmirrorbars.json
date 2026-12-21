@@ -249,11 +249,49 @@
       "label": "Border Colour",
       "type": "colorPicker",
       "default": 0
+    },
+    {
+      "id": "envelope",
+      "label": "Bar Motion",
+      "type": "select",
+      "default": "auto",
+      "values": [
+        {
+          "value": "auto",
+          "label": "Automatic: the smoothest for this tune"
+        },
+        {
+          "value": "on",
+          "label": "Follow each note's rise and fade"
+        },
+        {
+          "value": "off",
+          "label": "Jump to each note's level (lighter on the C64)"
+        }
+      ]
     }
   ],
   "relocatable": true,
   "gfxManifest": "prg/raistlinmirrorbars.gfx.json",
   "relocBaseLayout": "bank4000",
   "relocCodeBase": "prg/RaistlinMirrorBars-code.bin",
-  "relocCodeTable": "prg/raistlinmirrorbars.codereloc.json"
+  "relocCodeTable": "prg/raistlinmirrorbars.codereloc.json",
+  "relocCodeBaseNoEnv": "prg/RaistlinMirrorBarsNoEnv-code.bin",
+  "relocCodeTableNoEnv": "prg/raistlinmirrorbarsnoenv.codereloc.json",
+  "frameBudget": {
+    "on": {
+      "fixed": 647,
+      "perChip": 2504,
+      "peek": 1,
+      "renderCycles": 8800,
+      "frameCycles": 19200
+    },
+    "off": {
+      "fixed": 710,
+      "perChip": 1874,
+      "peek": 1,
+      "renderCycles": 7200,
+      "frameCycles": 19650
+    }
+  }
 }

@@ -2333,8 +2333,11 @@ class SIDquakePRGExporter {
             // Code-only path: a standalone CODE_ONLY code blob (no graphics, so its
             // code isn't capped below the bitmap) plus a bank4000 graphics image,
             // placed independently via the two-diff table (gen-reloc-codeonly.js).
-            const codeTable = await (await fetch(vizConfig.relocCodeTable, { cache: 'no-cache' })).json();
-            const codeBin = await this.loadBinaryFile(vizConfig.relocCodeBase);
+            // The build without the note envelope, when chooseEnvelope left it out.
+            const noEnv = this._noEnvelope && vizConfig.relocCodeBaseNoEnv;
+            const codeTable = await (await fetch(noEnv ? vizConfig.relocCodeTableNoEnv : vizConfig.relocCodeTable,
+                { cache: 'no-cache' })).json();
+            const codeBin = await this.loadBinaryFile(noEnv ? vizConfig.relocCodeBaseNoEnv : vizConfig.relocCodeBase);
             // Graphics source: composed from the generated manifest. The relocBase
             // branch reads a donor bank .bin; no current code-only config takes it
             // (every one ships a gfxManifest).
@@ -2606,6 +2609,13 @@ class SIDquakePRGExporter {
             // Full-binary reloc players (relocTable: ScrapColumns, SimpleRaster)
             // keep runnable bank builds and the fixed-bank fallback.
             let useReloc = false;
+            this._noEnvelope = false;
+            this.lastEnvelope = null;
+            if (vizConfig?.relocCodeBaseNoEnv) {
+                this.lastEnvelope = await this.chooseEnvelope(vizConfig, actualInitAddress, actualPlayAddress,
+                    actualSidAddress, selectedSong);
+                this._noEnvelope = !this.lastEnvelope.on;
+            }
             if (vizConfig?.relocatable) {
                 try {
                     const plan = await this.placeRelocatedVisualizer(vizConfig, actualSidAddress, sidInfo.data);
@@ -2880,7 +2890,32 @@ class SIDquakePRGExporter {
             this._optionValues = null;
             this._preferredGfxBank = null;
             this._reservedRanges = [];
+            this._noEnvelope = false;
         }
+    }
+
+    // Whether a live bar player keeps its note envelope (the `envelope` option:
+    // on, off, or auto). Auto keeps it unless it drops more than
+    // ENVELOPE_MAX_DROP of the bar redraws on this tune and the build without
+    // it would not (frame-budget.js). Returns { on, choice, dropOn?, dropOff? }.
+    async chooseEnvelope(vizConfig, initAddress, playAddress, loadAddress, selectedSong = 0) {
+        const choice = this.optionValue('envelope') || 'auto';
+        if (choice === 'on' || choice === 'off') return { on: choice === 'on', choice };
+        const budget = vizConfig.frameBudget;
+        const sidBytes = this.analyzer.createModifiedSID();
+        if (!budget || !sidBytes || !this.analyzer.Module) return { on: true, choice };
+        const { playCycleProfile, chooseEnvelope, saveRestoreCycles } =
+            await import((window.cacheBust || (s => s))('./frame-budget.js'));
+        const profile = playCycleProfile(this.analyzer.Module, sidBytes,
+            { initAddress, playAddress, loadAddress, subtune: selectedSong });
+        if (!profile) return { on: true, choice };
+        const chips = this.analyzer.analysisResults?.sidChipCount || 1;
+        const extra = vizConfig.needsSaveRestore
+            ? saveRestoreCycles(this.analyzer.analysisResults?.modifiedAddresses) : 0;
+        const r = chooseEnvelope(profile, budget, chips, extra);
+        console.log(`Envelope ${r.on ? 'on' : 'off'}: estimated dropped redraws ` +
+            `${Math.round(r.dropOn * 100)}% with it, ${Math.round(r.dropOff * 100)}% without`);
+        return { ...r, choice };
     }
 }
 
