@@ -238,7 +238,7 @@ newestVoice:                            // $AC-$AF: runtime, see INC/spectromete
 //; series cost more analysis time than it showed).
 #define SPECTROMETER_VOLUME
 #endif
-#define SPECTROMETER_EXTERNAL_NEWEST
+#define SPECTROMETER_NEWEST_NOTE
 
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).

@@ -85,7 +85,7 @@ loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
 one register. In RaistlinBars, `UpdateWaveColours` (once a frame, from
 `FrameCall`) sets each family's register to the family's ramp colour at the
 current height of its newest note's bar, so the colours move with the music;
-the analysis records that bar in `newestBar` (by family 0-3: the voice whose
+the analysis (`SPECTROMETER_NEWEST_NOTE`) records that bar in `newestBar` (by family 0-3: the voice whose
 gate opened last, or without the envelope the family's last claim), which the
 player keeps in its data block at $A8 so the hot tables keep their pages. The
 other three players use the ramp's middle colour. Height mode uses the height table's
