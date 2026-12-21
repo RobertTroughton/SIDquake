@@ -136,6 +136,11 @@ if (require.main === module) (async () => {
     const headless = !process.env.DISPLAY;
     const vice = spawn(headless ? 'xvfb-run' : 'x64sc', headless ? ['-a', 'x64sc', ...viceArgs] : viceArgs,
         { stdio: 'ignore', detached: true });
+    // A caller's timeout kills this process, not the detached VICE group, so take the group down with it.
+    for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+        try { process.kill(-vice.pid); } catch (e) { /* gone */ }
+        process.exit(1);
+    });
     const dump = path.join(os.tmpdir(), 'fprof-ram-' + port + '.bin');
     try {
         await sleep(8000);
