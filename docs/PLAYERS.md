@@ -82,7 +82,13 @@ screen background, which the 1-bits show. The bar colour is part of the char
 code, so it is double-buffered with the bars. `EcmOnHandler` turns ECM on and
 loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
 `BarColourHandler` turns it off below. Waveform mode gives each waveform family
-one register, in its ramp's middle colour. Height mode uses the height table's
+one register. In RaistlinBars, `UpdateWaveColours` (once a frame, from
+`FrameCall`) sets each family's register to the family's ramp colour at the
+current height of its newest note's bar, so the colours move with the music;
+the analysis records that bar in `newestBar` (by family 0-3: the voice whose
+gate opened last, or without the envelope the family's last claim), which the
+player keeps in its data block at $A8 so the hot tables keep their pages. The
+other three players use the ramp's middle colour. Height mode uses the height table's
 colours when it has four or fewer, otherwise four equal height bands, each in
 the colour at its middle. Modes 1 and 2 are static and still use colour RAM.
 `RenderBarsTo` draws a changed bar through one of four unrolled chains, one

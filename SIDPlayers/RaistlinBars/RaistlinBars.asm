@@ -85,6 +85,10 @@ bakedLastKfFrames:
     .fill DATA_ADDRESS + $80 - *, $00   // Pad to data-block offset $80
 barGradientColors:                      // $80-$A7: per-bar colours (colorEffectMode 2, injected at export)
     .fill NUM_FREQUENCY_BARS, $00
+newestBar:                              // $A8-$AB: runtime, see INC/spectrometer.asm
+    .fill 4, $00
+newestVoice:                            // $AC-$AF: runtime, see INC/spectrometer.asm
+    .fill 4, $00
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
 
 * = CODE_ADDRESS "Main Code"
@@ -234,6 +238,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; series cost more analysis time than it showed).
 #define SPECTROMETER_VOLUME
 #endif
+#define SPECTROMETER_EXTERNAL_NEWEST
 
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).
@@ -680,6 +685,7 @@ MusicCall_Other:
 FrameCall:
 	//; (Colour RAM is swept by BarColourHandler, below the spectrum.)
 	inc visualizationUpdateFlag
+	jsr UpdateWaveColours
 
 	inc frameCounter
 	bne !skip+
@@ -1235,6 +1241,27 @@ barCharMapSelC0:
 //; =============================================================================
 
 spriteSineTable:			.fill 128, 11.5 + 11.5*sin(toRadians(i*360/128))
+
+//; Voice Waveform in ECM: each family's register takes the family's colour at
+//; the height of its newest note's bar (newestBar), so the colours follow the
+//; music as the per-bar colour table does. Once a frame; EcmOnHandler shows
+//; them from the next frame. Placed last so it moves none of the tables above.
+UpdateWaveColours:
+	lda selByWave
+	beq !done+
+	.for (var f = 0; f < 4; f++) {
+		ldy newestBar + f
+		lda smoothedHeights, y
+		.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
+			lsr
+		}
+		ora #f * 8
+		tay
+		lda heightToColor, y
+		sta ecmColours + f
+	}
+!done:
+	rts
 
 //; =============================================================================
 #endif // !GFX_DONOR (code)

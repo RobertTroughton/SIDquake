@@ -54,6 +54,14 @@ waveFamilyTable:            .byte $00, $00, $08, $08, $10, $10, $10, $10
                             .byte $18, $18, $18, $18, $18, $18, $18, $18
 #endif
 
+//; The bar of each family's newest note, by family (0-3): the player colours
+//; the family by that bar's height. A player can define
+//; SPECTROMETER_EXTERNAL_NEWEST and place newestBar and newestVoice itself
+//; (4 bytes each), out of the way of the hot tables.
+#if !SPECTROMETER_EXTERNAL_NEWEST
+newestBar:                  .fill 4, 0
+#endif
+
 #endif // !SPECTROMETER_BAKED
 
 //; Guard bytes: ApplySmoothing reads barHeights-2 .. barHeights+NUM+1.
@@ -102,6 +110,12 @@ decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 //; =============================================================================
 
 #if SPECTROMETER_ADSR
+
+//; The voice whose gate opened last in each family, by family (0-3). Its
+//; claims set newestBar.
+#if !SPECTROMETER_EXTERNAL_NEWEST
+newestVoice:                .fill 4, $ff
+#endif
 
 .const ENV_RELEASE = 0
 .const ENV_ATTACK  = 1
@@ -341,7 +355,14 @@ AnalyzeSingleVoice:
     lda envPhase, x
     cmp #ENV_RELEASE
     bne !held+
-    lda #ENV_ATTACK             //; gate just opened: restart the attack
+    lda envWave, x              //; gate just opened: the family's newest note
+    lsr
+    lsr
+    lsr
+    tay
+    txa
+    sta newestVoice, y
+    lda #ENV_ATTACK             //; restart the attack
     sta envPhase, x
     bne !attack+                //; (always: ENV_ATTACK != 0)
 !held:
@@ -525,6 +546,17 @@ EnvClaimBar:
     lda envWave, y
     and #$18                    //; mask: low RAM is garbage on the first frames
     sta waveFamilyCur
+    lsr
+    lsr
+    lsr
+    tay
+    lda newestVoice, y
+    cmp zpVoiceIdx
+    bne !older+
+    txa
+    sta newestBar, y
+!older:
+    ldy zpVoiceIdx
     lda envLevelHi, y
 #if SPECTROMETER_VOLUME
     jsr ScaleByVolume
@@ -921,6 +953,14 @@ AnalyzeSingleVoice:
     tay
     lda waveFamilyTable, y
     sta barWaveMap, x
+    //; No note state without the envelope: the family's newest bar is the one
+    //; it claimed last.
+    lsr
+    lsr
+    lsr
+    tay
+    txa
+    sta newestBar, y
 
     rts
 
