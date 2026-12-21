@@ -12,9 +12,9 @@
  * half mirrors the upper one (chars + 10); the ECM selector is applied last.
  * A renderer that skips or misdraws a cell shows up as a wrong cell.
  *
- *   node scripts/bar-screen-check.js export.prg [--mirror] [--define=SPECTROMETER_BAKED] [--samples=20]
+ *   node scripts/bar-screen-check.js export.prg [--mirror] [--logo] [--define=SPECTROMETER_BAKED] [--samples=20]
  *
- * --mirror for a RaistlinMirrorBars export.
+ * --mirror for a RaistlinMirrorBars export, --logo for the WithLogo player.
  *
  * --define as the export's bar-data method was built (frame-profile.js).
  * Needs VICE and java, as frame-profile.js. Make the .prg with export-prg.js.
@@ -30,7 +30,9 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // Each player's .asm constants.
 const PLAYERS = {
     bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', top: 11, bottom: 3, startLine: 6 },
-    mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', top: 7, bottom: 0, startLine: 5 }
+    mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', top: 7, bottom: 0, startLine: 5 },
+    barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', top: 8, bottom: 3, startLine: 12 },
+    mirrorlogo: { asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', top: 5, bottom: 0, startLine: 12 }
 };
 const BARS = 40, COLUMN = (40 - BARS) / 2;
 const REFLECTION_CHARS = [10, 20], MIRROR_CHARS = 10;
@@ -39,11 +41,12 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
 (async () => {
     const args = process.argv.slice(2);
     const prg = args.find(a => !a.startsWith('--'));
-    if (!prg) { console.error('usage: bar-screen-check.js export.prg [--mirror] [--define=..] [--samples=20]'); process.exit(2); }
+    if (!prg) { console.error('usage: bar-screen-check.js export.prg [--mirror] [--logo] [--define=..] [--samples=20]'); process.exit(2); }
     const defines = args.filter(a => a.startsWith('--define=')).map(a => a.slice(9));
     const samples = Number((args.find(a => a.startsWith('--samples=')) || '--samples=20').slice(10));
     const mirror = args.includes('--mirror');
-    const { asm, top: TOP, bottom: BOTTOM, startLine: START_LINE } = PLAYERS[mirror ? 'mirror' : 'bars'];
+    const player = (mirror ? 'mirror' : 'bars') + (args.includes('--logo') ? 'logo' : '');
+    const { asm, top: TOP, bottom: BOTTOM, startLine: START_LINE } = PLAYERS[player];
     const MAX_HEIGHT = TOP * 8 - 1, MAIN_OFFSET = MAX_HEIGHT - 7, REFLECTION_OFFSET = BOTTOM * 8 - 7;
 
     const { bin, syms } = assemble(asm, defines);
