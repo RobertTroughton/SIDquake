@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * bar-screen-check.js - are RaistlinBars' screen buffers what a full redraw
- * would draw? Measured in VICE.
+ * bar-screen-check.js - are RaistlinBars' (or RaistlinMirrorBars') screen
+ * buffers what a full redraw would draw? Measured in VICE.
  *
- * Boots an exported RaistlinBars .prg, stops on RenderBars (the main loop,
+ * Boots an exported .prg, stops on RenderBars (the main loop,
  * between two renders, so both buffers are complete) a number of times, and
  * for each buffer rebuilds every bar cell from the player's own record of
  * what it drew there (previousHeightsScreen0/1, previousSelScreen0/1): row b
  * from the bottom is empty below height 8b, a partial char to 8b+7, full
- * above; the reflection reads height >> 2; the ECM selector is applied last.
+ * above; RaistlinBars' reflection reads height >> 2, RaistlinMirrorBars' lower
+ * half mirrors the upper one (chars + 10); the ECM selector is applied last.
  * A renderer that skips or misdraws a cell shows up as a wrong cell.
  *
- *   node scripts/bar-screen-check.js export.prg [--define=SPECTROMETER_BAKED] [--samples=20]
+ *   node scripts/bar-screen-check.js export.prg [--mirror] [--define=SPECTROMETER_BAKED] [--samples=20]
+ *
+ * --mirror for a RaistlinMirrorBars export.
  *
  * --define as the export's bar-data method was built (frame-profile.js).
  * Needs VICE and java, as frame-profile.js. Make the .prg with export-prg.js.
@@ -24,20 +27,26 @@ const { romDir } = require('./lib/seam-lib.js');
 const { Monitor, assemble, findCodePage } = require('./frame-profile.js');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-// RaistlinBars.asm constants.
-const BARS = 40, TOP = 11, BOTTOM = 3, START_LINE = 6, COLUMN = (40 - BARS) / 2;
-const MAX_HEIGHT = TOP * 8 - 1, MAIN_OFFSET = MAX_HEIGHT - 7, REFLECTION_OFFSET = BOTTOM * 8 - 7;
-const REFLECTION_CHARS = [10, 20];
+// Each player's .asm constants.
+const PLAYERS = {
+    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', top: 11, bottom: 3, startLine: 6 },
+    mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', top: 7, bottom: 0, startLine: 5 }
+};
+const BARS = 40, COLUMN = (40 - BARS) / 2;
+const REFLECTION_CHARS = [10, 20], MIRROR_CHARS = 10;
 const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
 
 (async () => {
     const args = process.argv.slice(2);
     const prg = args.find(a => !a.startsWith('--'));
-    if (!prg) { console.error('usage: bar-screen-check.js export.prg [--define=..] [--samples=20]'); process.exit(2); }
+    if (!prg) { console.error('usage: bar-screen-check.js export.prg [--mirror] [--define=..] [--samples=20]'); process.exit(2); }
     const defines = args.filter(a => a.startsWith('--define=')).map(a => a.slice(9));
     const samples = Number((args.find(a => a.startsWith('--samples=')) || '--samples=20').slice(10));
+    const mirror = args.includes('--mirror');
+    const { asm, top: TOP, bottom: BOTTOM, startLine: START_LINE } = PLAYERS[mirror ? 'mirror' : 'bars'];
+    const MAX_HEIGHT = TOP * 8 - 1, MAIN_OFFSET = MAX_HEIGHT - 7, REFLECTION_OFFSET = BOTTOM * 8 - 7;
 
-    const { bin, syms } = assemble('SIDPlayers/RaistlinBars/RaistlinBars.asm', defines);
+    const { bin, syms } = assemble(asm, defines);
     const port = 6600 + Math.floor(Math.random() * 300);
     const dir = romDir(path.dirname(path.resolve(prg)));
     const viceArgs = ['-default', '-directory', dir + ':/usr/share/vice', '-warp', '-autostart-warp',
@@ -80,7 +89,9 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
                         }
                     };
                     for (let line = 0; line < TOP; line++) {
-                        check(line, barChar(h + 8 * line - MAIN_OFFSET) ^ sel, 'row ' + line);
+                        const c = barChar(h + 8 * line - MAIN_OFFSET);
+                        check(line, c ^ sel, 'row ' + line);
+                        if (mirror) check(2 * TOP - 1 - line, (c + MIRROR_CHARS) ^ sel, 'mirrored row ' + line);
                     }
                     for (let line = 0; line < BOTTOM; line++) {
                         const want = ((barChar((h >> 2) + 8 * line - REFLECTION_OFFSET) + REFLECTION_CHARS[b]) & 0xff) ^ sel;

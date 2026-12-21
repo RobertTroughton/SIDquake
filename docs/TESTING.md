@@ -126,8 +126,8 @@ band and hides anything that goes wrong at its bottom edge.
   cycles and the raster line it ended on, plus the IRQ's share of the frame.
   `--asm`/`--define` must match the build the export used (default
   RaistlinBars, realtime); make the export with `scripts/export-prg.js`.
-- `scripts/bar-screen-check.js <export.prg> [--define=NAME] [--samples=20]`
-  after changing RaistlinBars' renderer: stops the export in VICE between
+- `scripts/bar-screen-check.js <export.prg> [--mirror] [--define=NAME] [--samples=20]`
+  after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer: stops the export in VICE between
   renders and checks every bar cell of both screen buffers against the height
   and ECM selector the player recorded for it. Exits non-zero on a wrong cell.
 - `scripts/piano-write-timing.js <export.prg>` after changing when the Piano
