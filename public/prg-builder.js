@@ -379,6 +379,11 @@ class SIDquakePRGExporter {
                 } else if (gEnd > 0xD000) return false;                // gfx can't cross into I/O
                 if (gStart < effectiveSidEnd && effectiveSidStart < gEnd) return false;  // vs the tune
                 for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
+                // Graphics the player builds at startup below the image (extraGraphics).
+                for (const x of (baseLayout.extraGraphics || [])) {
+                    const xs = b + parseInt(x.addr) - baseAddr, xe = xs + parseInt(x.len);
+                    if (xs < effectiveSidEnd && effectiveSidStart < xe) return false;
+                }
                 return true;
             };
             const hasBank = [0xC000, 0x8000, 0x4000].some(bankUsable);
@@ -2067,6 +2072,13 @@ class SIDquakePRGExporter {
             throw new Error('Relocation (code-only): graphicsBase/colorTableAddress required to locate the graphics blob');
         }
         const gfxOffset = gBase - CFG_BASE;
+        // Graphics the player builds at startup below the image (e.g. an ECM
+        // charset copied from the bar chars): no bytes to place, but the VIC
+        // reads them, so they need the same keep-out as the image.
+        const extrasAt = (b) => (baseLayout.extraGraphics || []).map(x => {
+            const start = b + parseInt(x.addr) - CFG_BASE;
+            return { name: x.name, start, end: start + parseInt(x.len) };
+        });
 
         // Bank + code-page choice: identical scoring to planRelocation (maximise the
         // largest free CPU block for the baked FFT data).
@@ -2085,6 +2097,12 @@ class SIDquakePRGExporter {
             for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
             // A range the user reserved is out, the same as the tune's own bytes.
             for (const r of reservedRanges) if (gStart < r.end && r.start < gEnd) return false;
+            for (const x of extrasAt(b)) {
+                if (x.start < sidEnd && sidStart < x.end) return false;
+                if (x.start < 0xE000 && x.end > 0xD000) return false;
+                for (const romLo of [0x1000, 0x9000]) if (x.start < romLo + 0x1000 && romLo < x.end) return false;
+                for (const r of reservedRanges) if (x.start < r.end && r.start < x.end) return false;
+            }
             return true;
         };
         let gfxBankBase = null, codePage = null, bestScore = -1;
@@ -2096,12 +2114,13 @@ class SIDquakePRGExporter {
             for (const b of pass) {
                 if (!viable(b)) continue;
                 const gfxRes = { start: b + gfxOffset, end: b + size };
-                const cp = chooseCodePage(codeLen, gfxRes);
+                const cp = chooseCodePage(codeLen, [gfxRes, ...extrasAt(b)]);
                 if (cp === null) continue;             // no free page for code with this bank
                 const score = this.largestFreeCpuBlock([
                     { start: sidStart, end: sidEnd },
                     { start: cp, end: cp + codeLen },
                     gfxRes,
+                    ...extrasAt(b),
                     ...reservedRanges,
                 ]);
                 if (score > bestScore) { bestScore = score; gfxBankBase = b; codePage = cp; }
@@ -2151,7 +2170,7 @@ class SIDquakePRGExporter {
 
         return {
             codeBlob: code, gfxBlob, codePage, gfxBankBase, gfxBankNum,
-            splitOff: codeLen, gfxOffset, layout, xform,
+            splitOff: codeLen, gfxOffset, layout, xform, extraGraphics: extrasAt(gfxBankBase),
             dataLoadAddress: codePage, visualizerLoadAddress: codePage + 0x100,
         };
     }
@@ -2304,9 +2323,10 @@ class SIDquakePRGExporter {
         // so an export that cannot honour them fails rather than quietly using
         // them.
         const reserved = this._reservedRanges || [];
+        // gfxReserve: one range or a list of them.
         const chooseCodePage = (needed, gfxReserve) =>
             this.findSafeMemoryForRoutines(needed, actualSidAddress, sidData.length,
-                gfxReserve ? [...reserved, gfxReserve] : reserved);
+                gfxReserve ? [...reserved, ...[].concat(gfxReserve)] : reserved);
 
         let plan;
         if (vizConfig.relocCodeBase) {
@@ -2358,6 +2378,10 @@ class SIDquakePRGExporter {
             } else {
                 this.builder.addComponent(plan.gfxBlob, gStart, 'Visualizer Graphics');
             }
+        }
+        // Built by the player at startup; held here so later placements avoid it.
+        for (const x of (plan.extraGraphics || [])) {
+            this.builder.addComponent(new Uint8Array(x.end - x.start), x.start, x.name);
         }
         this.lastSysAddress = plan.visualizerLoadAddress;
 

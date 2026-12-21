@@ -37,6 +37,8 @@ The rest:
 - `scripts/test-logo-fit.js`: the logo placement maths.
 - `scripts/test-c64-render.js`, `scripts/test-image-memory.js`: the C64 preview
   matches the export, and converted pictures keep their real memory footprint.
+- `scripts/test-gfx-reserve.js`: graphics a bar player builds at startup (the
+  ECM charset copy) are kept clear of the tune, code and baked data in an export.
 - `scripts/test-resid-engine.js`: the reSID engine the fast song-length scan
   renders with: pitch, play clock, stack, play-address-0 and subtune handling.
 - `scripts/test-worklet.js`: the AudioWorklet asks again when a request comes

@@ -119,6 +119,13 @@ Two markers in the `bank4000` layout let the exporter split correctly:
   logo player whose **bitmap sits below the colour table**, set this to the bitmap
   address (e.g. `0x6000`) so the bitmap + logo inputs classify as graphics, not
   code. Defaults to `graphicsBase`.
+- **`extraGraphics`** — `[{ name, addr, len }]`, VIC data the player builds at
+  startup below the graphics blob (RaistlinBars' and RaistlinMirrorBars' ECM
+  charset copy at `0x6900`). The exporter keeps the tune, code and baked data
+  off each range in the chosen bank, and refuses a bank where one would meet
+  the tune, I/O or the char-ROM shadow. A `.gfx.json` segment below
+  `graphicsBase` that no input places and no `extraGraphics` entry covers gets
+  no memory: `scripts/test-gfx-reserve.js` checks the ECM ones.
 
 Presence of `relocCodeBase` is what switches the exporter onto the code-only path
 (`planRelocationCodeOnly`); without it, it uses the classic full-`.bin` split.
