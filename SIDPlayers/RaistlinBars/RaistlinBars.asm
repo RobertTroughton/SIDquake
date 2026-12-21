@@ -148,6 +148,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 .const D018_VALUE_0						= (SCREEN0_BANK * 16) + (CHARSET_BANK * 2)
 .const D018_VALUE_1						= (SCREEN1_BANK * 16) + (CHARSET_BANK * 2)
 
+
 .const MAX_BAR_HEIGHT					= TOP_SPECTRUM_HEIGHT * 8 - 1
 .const WATER_REFLECTION_HEIGHT			= BOTTOM_SPECTRUM_HEIGHT * 8
 .const MAIN_BAR_OFFSET					= MAX_BAR_HEIGHT - 7
@@ -217,14 +218,16 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).
 .const MUSIC_SYNC_LINE = 250
-//; Raster line for the colour RAM sweep: the first line below the spectrum.
-//; The sweep runs between here and the frame music call, with the beam where
-//; no bar is drawn, so a colour never changes partway down a column.
+//; Raster line for the colour RAM sweep: the first line below the spectrum,
+//; before the frame music call (which may nest into the sweep).
 .const BAR_COLOUR_LINE = 50 + (SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT) * 8 + 1
 .assert "colour sweep before the music call", BAR_COLOUR_LINE < MUSIC_SYNC_LINE, true
-//; Last line a colour sweep may start a bar's writes on (one bar takes about
-//; a raster line and a half).
-.const COLOUR_DEADLINE = MUSIC_SYNC_LINE - 3
+//; Lines a bar's colour may be written on: from BAR_COLOUR_LINE (the first line
+//; below the spectrum) round the frame to COLOUR_STOP_LINE, a few lines above
+//; its top (one bar's writes take a line or two, more across a badline).
+.const COLOUR_STOP_LINE = 50 + SPECTRUM_START_LINE * 8 - 4
+//; How far on BarColourSweep tries again when it lands inside a CIA music call.
+.const COLOUR_RETRY_LINES = 8
 
 .import source "../INC/common.asm"
 .import source "../INC/keyboard.asm"
@@ -324,6 +327,7 @@ previousHeightsScreen0:     .fill NUM_FREQUENCY_BARS, 255
 previousHeightsScreen1:     .fill NUM_FREQUENCY_BARS, 255
 
 previousColors:             .fill NUM_FREQUENCY_BARS, 255
+
 
 //; =============================================================================
 //; INITIALIZATION
@@ -436,6 +440,21 @@ MainLoop:
 	sta $d020
 !noFF:
 
+	//; A colour sweep the raster event had to leave (see BarColourSweep): run
+	//; it from here once the beam is outside the spectrum.
+	lda colourSweepPending
+	beq !noSweep+
+	lda $d012
+	cmp #BAR_COLOUR_LINE - 1
+	bcs !sweepNow+
+	cmp #COLOUR_STOP_LINE
+	bcs !noSweep+
+!sweepNow:
+	lda #$00
+	sta colourSweepPending
+	jsr UpdateBarColors
+!noSweep:
+
 	lda visualizationUpdateFlag
 	beq MainLoop
 
@@ -499,10 +518,45 @@ BarColourHandler:
 	lda D018Values, y
 	sta $d018
 
+	//; (falls through)
+//; The colour sweep. If this raster event has interrupted a CIA music call,
+//; sweeping now would hold that call open, and the frame call could then nest
+//; into a play that hasn't finished; so retry a few lines on, and leave this
+//; frame's sweep to the main loop once that would run into the frame call.
+BarColourSweep:
+	//; A sweep still running underneath (held up by a long frame call) carries
+	//; on when it's resumed; nesting another would grow the stack every frame.
+	lda colourSweepBusy
+	bne !leave+
+	lda TimerCallActive
+	beq !sweep+
+	lda $d012
+	cmp #BAR_COLOUR_LINE - 1
+	bcc !giveUp+
+	adc #COLOUR_RETRY_LINES - 1
+	cmp #MUSIC_SYNC_LINE - COLOUR_RETRY_LINES
+	bcs !giveUp+
+	sta $d012
+	lda #<BarColourSweep
+	sta RasterEventVector + 1
+	lda #>BarColourSweep
+	sta RasterEventVector + 2
+	jmp ExitIRQ
+!giveUp:
+	lda #$01
+	sta colourSweepPending
+	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
+	jmp ExitIRQ
+!sweep:
+	inc colourSweepBusy
 	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
 	cli
 	jsr UpdateBarColors
-	sei
+	//; Unmasked to the RTI, so a split due now isn't held up.
+	dec colourSweepBusy
+	jmp ExitIRQ
+!leave:
+	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
 	jmp ExitIRQ
 
 //; Music call 0, raster-driven once per frame: hand over to the shared
@@ -576,10 +630,12 @@ UpdateBarColors:
 #endif
 !dynamic:
 
-	//; One pass over the bars, starting where the last sweep stopped. A sweep
-	//; that reaches COLOUR_DEADLINE stops before the next bar and leaves it,
-	//; and the rest, to the next frame (previousColors is only updated for a
-	//; bar actually written), so the writes never spill into the spectrum.
+	//; One pass over the bars, starting where the last sweep stopped. A bar is
+	//; only written while the beam is outside the spectrum (see BAR_COLOUR_LINE
+	//; and COLOUR_STOP_LINE); a sweep that meets the beam stops there and
+	//; leaves that bar, and the rest, to the next frame (previousColors is only
+	//; updated for a bar actually written), so a column never changes colour
+	//; partway down. Lines 256-311 read back as 0-55 in $d012, above the bars.
 	ldy colourScanPos
 !colorLoop:
 	ldx smoothedHeights, y
@@ -599,17 +655,21 @@ UpdateBarColors:
 	cmp previousColors, y
 	beq !nextBar+
 
+	//; Masked from the check to the last store, so a nested IRQ can't push
+	//; the writes past the check onto the spectrum lines.
+	sei
 	ldx $d012
-	cpx #COLOUR_DEADLINE
-	bcs !late+
 	cpx #BAR_COLOUR_LINE - 1
-	bcc !late+                          //; (past line 255: well over time)
-
+	bcs !write+
+	cpx #COLOUR_STOP_LINE
+	bcs !late+
+!write:
 	sta previousColors, y
 	//; One constant colour for the whole column.
 	.for (var line = 0; line < TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT; line++) {
 		sta $d800 + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
+	cli
 !nextBar:
 	dey
 	bpl !noWrap+
@@ -619,10 +679,13 @@ UpdateBarColors:
 	bne !colorLoop-
 	rts
 !late:
+	cli
 	sty colourScanPos
 	rts
 
 colourScanPos: .byte 0
+colourSweepPending: .byte 0
+colourSweepBusy: .byte 0
 
 //; =============================================================================
 //; RENDERING

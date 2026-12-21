@@ -36,15 +36,29 @@ hooks) and `FrameCall` (once-per-frame display work), which keeps all
 players structurally alike and is the first step toward mix-and-match
 visualizer features.
 
-RaistlinBars and RaistlinMirrorBars sweep colour RAM from a second raster
-event, `BarColourHandler`, on the first line below the spectrum
-(`BAR_COLOUR_LINE`), before the frame music call at `MUSIC_SYNC_LINE`
-(250). Colour RAM is shared by the two screen buffers, so a colour write
-while the beam is in the bars tears that column; this way the music and
-analysis time no longer decides where the writes land. A sweep that reaches
-`COLOUR_DEADLINE` stops and resumes at that bar next frame. The logo players
-still sweep from `FrameCall`. `scripts/frame-profile.js` reports the line
-each routine ends on.
+A music call that has finished playing leaves its IRQ unmasked, so a split
+that comes due during the exit is not held up. Two flags keep music from
+nesting into music: `TimerCallActive` is set while a CIA call is in progress,
+and a frame call that lands inside one (through an urgent split's `cli`) is
+held in `FrameCallPending` and made as that call leaves, so SIDPlay is never
+re-entered.
+
+The four Raistlin bar players sweep colour RAM from a raster event,
+`BarColourSweep`, on the first line below the spectrum (`BAR_COLOUR_LINE`),
+before the frame music call at `MUSIC_SYNC_LINE`. RaistlinBarsWithLogo runs it
+from the tail of `CurtainArmIRQ`. Colour RAM is shared by the two screen
+buffers, so a colour write while the beam is in the bars tears that column. A
+bar is written only while the beam is outside the spectrum: from
+`BAR_COLOUR_LINE` round the frame to `COLOUR_STOP_LINE`, a few lines above the
+spectrum (above the logo split in the logo players). Each bar's check and
+writes run masked, so a nested IRQ can't push them onto the bars. A sweep that
+meets the beam stops and resumes at that bar next frame. If the event lands
+inside a CIA music call it retries `COLOUR_RETRY_LINES` later, and when the
+frame call is too close it leaves the sweep to the main loop
+(`colourSweepPending`). A sweep still running underneath (held up by a long
+frame call) is not nested again (`colourSweepBusy`).
+`scripts/bar-colour-timing.js` measures where the colour writes land;
+`scripts/frame-profile.js` reports the line each routine ends on.
 
 ## Piano
 

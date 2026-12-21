@@ -224,7 +224,18 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; are CIA-timer driven and may be interrupted by the logo/spectrometer split
 //; IRQ (see INC/multicallirq.asm).
 .const MUSIC_SYNC_LINE = 251
+//; Raster line for the colour RAM sweep: the first line below the spectrum,
+//; before the frame music call (which may nest into the sweep).
+.const BAR_COLOUR_LINE = 50 + (SPECTRUM_START_LINE + TOTAL_SPECTRUM_HEIGHT) * 8 + 1
+.assert "colour sweep before the music call", BAR_COLOUR_LINE < MUSIC_SYNC_LINE, true
+//; Lines a bar's colour may be written on: from BAR_COLOUR_LINE (the first line
+//; below the spectrum) round the frame to COLOUR_STOP_LINE, a few lines above
+//; the logo split (one bar's writes take a line or two, more across a badline,
+//; and run masked, so they must end before the split IRQ is due).
 .const SPLIT_RASTERLINE = 50 + (LOGO_HEIGHT * 8)
+.const COLOUR_STOP_LINE = SPLIT_RASTERLINE - 2 - 4
+//; How far on BarColourSweep tries again when it lands inside a CIA music call.
+.const COLOUR_RETRY_LINES = 8
 
 //; =============================================================================
 //; SPRITE CURTAIN (static - this player has no other sprite use)
@@ -469,6 +480,21 @@ MainLoop:
 	sta $d020
 !noFF:
 
+	//; A colour sweep the raster event had to leave (see BarColourSweep): run
+	//; it from here once the beam is outside the spectrum.
+	lda colourSweepPending
+	beq !noSweep+
+	lda $d012
+	cmp #BAR_COLOUR_LINE - 1
+	bcs !sweepNow+
+	cmp #COLOUR_STOP_LINE
+	bcs !noSweep+
+!sweepNow:
+	lda #$00
+	sta colourSweepPending
+	jsr UpdateBarColors
+!noSweep:
+
 	lda visualizationUpdateFlag
 	beq MainLoop
 
@@ -516,11 +542,11 @@ InitializeVIC:
 
 //; =============================================================================
 //; INTERRUPT HANDLERS (see INC/multicallirq.asm for the shared scheduler)
-//; Two raster events per frame: the frame call at MUSIC_SYNC_LINE (switches
-//; the VIC to bitmap mode for the logo at the top of the next frame) and the
-//; logo/spectrometer split. The split is an "urgent" event: it may interrupt
-//; a mid-frame music call, flip the VIC registers and return without
-//; affecting playback.
+//; Three raster events per frame: the frame call at MUSIC_SYNC_LINE (switches
+//; the VIC to bitmap mode for the logo at the top of the next frame), the
+//; logo/spectrometer split, and the colour sweep at BAR_COLOUR_LINE. The split
+//; is an "urgent" event: it may interrupt a mid-frame music call, flip the VIC
+//; registers and return without affecting playback.
 //; =============================================================================
 
 MusicFrameHandler:
@@ -577,14 +603,8 @@ MusicCall_Other:
 	jmp JustPlayMusic
 
 FrameCall:
-	//; Dynamic ("pulsing") colours first: colour RAM is shared between the
-	//; two screen buffers, so it can't be double-buffered away. Starting the
-	//; $d800 writes here - right after the frame music call, with the beam
-	//; still in the bottom border - races the beam so the sweep finishes long
-	//; before the raster re-enters the spectrum area. Music timing is safe:
-	//; mid-frame music calls nest into this work instead of waiting for it.
-	jsr UpdateBarColors
-
+	//; (Colour RAM is swept by UpdateBarColors from a raster event below the
+	//; spectrum.)
 	inc visualizationUpdateFlag
 
 #if SPECTROMETER_BAKED
@@ -627,11 +647,14 @@ UpdateBarColors:
 #endif
 !dynamic:
 
-	ldy #NUM_FREQUENCY_BARS
+	//; One pass over the bars, starting where the last sweep stopped. A bar is
+	//; only written while the beam is outside the spectrum (see BAR_COLOUR_LINE
+	//; and COLOUR_STOP_LINE); a sweep that meets the beam stops there and
+	//; leaves that bar, and the rest, to the next frame (previousColors is only
+	//; updated for a bar actually written), so a column never changes colour
+	//; partway down. Lines 256-311 read back as 0-55 in $d012, above the bars.
+	ldy colourScanPos
 !colorLoop:
-	dey
-	bmi !done+
-
 	ldx smoothedHeights, y
 #if !SPECTROMETER_BAKED
 	lda colorEffectMode
@@ -646,18 +669,40 @@ UpdateBarColors:
 !lookup:
 #endif
 	lda heightColorTable, x
-
 	cmp previousColors, y
-	beq !colorLoop-
-	sta previousColors, y
+	beq !nextBar+
 
+	//; Masked from the check to the last store, so a nested IRQ can't push
+	//; the writes past the check onto the spectrum lines.
+	sei
+	ldx $d012
+	cpx #BAR_COLOUR_LINE - 1
+	bcs !write+
+	cpx #COLOUR_STOP_LINE
+	bcs !late+
+!write:
+	sta previousColors, y
+	//; One constant colour for the whole column.
 	.for (var line = 0; line < TOTAL_SPECTRUM_HEIGHT; line++) {
 		sta $d800 + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
 	}
-	jmp !colorLoop-
-
-!done:
+	cli
+!nextBar:
+	dey
+	bpl !noWrap+
+	ldy #NUM_FREQUENCY_BARS - 1
+!noWrap:
+	cpy colourScanPos
+	bne !colorLoop-
 	rts
+!late:
+	cli
+	sty colourScanPos
+	rts
+
+colourScanPos: .byte 0
+colourSweepPending: .byte 0
+colourSweepBusy: .byte 0
 
 //; Urgent split: back to char mode for the spectrometer area. Fires on the
 //; curtain's first blocked line; the two blocked lines hide the register
@@ -673,6 +718,51 @@ SpectrometerD018:
 	lda #$08
 	sta $d016
 
+	SetNextRasterEvent(BAR_COLOUR_LINE, BarColourSweep)
+	jmp ExitIRQ
+
+//; Below the spectrum: rewrite the colour RAM of every bar whose colour
+//; changed. Colour RAM is shared between the two screen buffers, so it can't
+//; be double-buffered away; sweeping it from here keeps the writes out of the
+//; bars however long the music and analysis take. Interrupts are on again for
+//; the sweep, so the music call is never held up by it. If this event has
+//; interrupted a CIA music call, sweeping now would hold that call open, and
+//; the frame call could then nest into a play that hasn't finished; so retry a
+//; few lines on, and leave this frame's sweep to the main loop once that would
+//; run into the frame call.
+BarColourSweep:
+	//; A sweep still running underneath (held up by a long frame call) carries
+	//; on when it's resumed; nesting another would grow the stack every frame.
+	lda colourSweepBusy
+	bne !leave+
+	lda TimerCallActive
+	beq !sweep+
+	lda $d012
+	cmp #BAR_COLOUR_LINE - 1
+	bcc !giveUp+
+	adc #COLOUR_RETRY_LINES - 1
+	cmp #MUSIC_SYNC_LINE - COLOUR_RETRY_LINES
+	bcs !giveUp+
+	sta $d012
+	lda #<BarColourSweep
+	sta RasterEventVector + 1
+	lda #>BarColourSweep
+	sta RasterEventVector + 2
+	jmp ExitIRQ
+!giveUp:
+	lda #$01
+	sta colourSweepPending
+	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
+	jmp ExitIRQ
+!sweep:
+	inc colourSweepBusy
+	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
+	cli
+	jsr UpdateBarColors
+	//; Unmasked to the RTI, so a split due now isn't held up.
+	dec colourSweepBusy
+	jmp ExitIRQ
+!leave:
 	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
 	jmp ExitIRQ
 
@@ -681,9 +771,8 @@ SpectrometerD018:
 //; =============================================================================
 
 RenderBars:
-	//; Colour RAM updates live in UpdateBarColors (called from FrameCall so
-	//; they race the beam from the bottom border); here we only draw chars
-	//; into the off-screen buffer.
+	//; Colour RAM updates live in UpdateBarColors (swept from a raster event
+	//; below the spectrum); here we only draw chars into the off-screen buffer.
 	lda currentScreenBuffer
 	beq !renderScreen1+
 

@@ -115,6 +115,16 @@ EffectiveCalls:     .byte $01
 // previous frame call finished, the new one is skipped instead of recursing.
 FrameActive:        .byte $00
 
+// Non-zero while a CIA (MusicCall_Other) call is in progress. Long nestable
+// raster work checks it and waits for the call to finish: held open inside a
+// timer call, it would let the next frame call nest into a play that hasn't
+// finished.
+TimerCallActive:    .byte $00
+
+// Set when a frame call arrived during a CIA music call and was held back
+// for it (see MusicFrameCall).
+FrameCallPending:   .byte $00
+
 // -----------------------------------------------------------------------------
 // SetNextRasterEvent - arm the next raster event (line < 256 assumed; every
 // player keeps $d011 bit 7 clear). Safe to use inside handlers.
@@ -262,6 +272,15 @@ MusicFrameCall:
     // frame calls into each other until the stack dies.
     lda FrameActive
     bne ExitIRQ
+    // A frame call that lands inside a CIA music call (an urgent raster event
+    // can nest there) waits for it: playing now would re-enter SIDPlay, and
+    // reopening the CIA here would let more timer calls nest into the
+    // unfinished one. MusicTimerCall makes the call as it leaves.
+    lda TimerCallActive
+    beq !notInTimerCall+
+    sta FrameCallPending
+    jmp ExitIRQ
+!notInTimerCall:
 
     // Open up as early as possible: with the CIA masked, music still can't
     // nest into music, but from the cli onward an urgent raster event can
@@ -320,7 +339,8 @@ MusicFrameCall:
 
     jsr FrameCall               // display work; music calls may nest into it
 
-    sei
+    // Left unmasked to the RTI: an urgent split that comes due as the frame
+    // call ends nests into the exit instead of waiting it out.
     dec FrameActive
     jmp ExitIRQ
 
@@ -340,10 +360,22 @@ MusicTimerCall:
 
     lda #$7f
     sta $dc0d                   // music may not interrupt music
+    inc TimerCallActive
     cli                         // ...but urgent raster splits may
     jsr MusicCall_Other
 
-    sei                         // deliver a latched call after RTI, not nested
+    // The play is done, so a frame call may nest from here; one held back for
+    // this call is made now. Unmasked, to keep this exit's blind spot short.
+    dec TimerCallActive
+    lda FrameCallPending
+    beq !noFrameCall+
+    lda #$00
+    sta FrameCallPending
+    sei
+    jmp MusicFrameCall          // restarts the schedule for the new frame
+!noFrameCall:
+    // Reopened unmasked too: a latched call then nests into this exit, which
+    // is one level of stack (the play is finished), and no split waits on it.
     lda MusicCallsLeft
     beq !done+
     lda #$82

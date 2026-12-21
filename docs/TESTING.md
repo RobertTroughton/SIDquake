@@ -128,6 +128,13 @@ band and hides anything that goes wrong at its bottom edge.
   player writes its keyboard: runs the export in VICE with watchpoints on the
   keyboard's colour and screen RAM and reports the raster line of each write;
   any on lines 187-250 (while the keyboard is drawn) fails it.
+- `scripts/bar-colour-timing.js <export.prg> --rows=FIRST-LAST [--writes=3000] [--wait=25]`
+  after changing when a bar player writes colour RAM: watches stores to the
+  spectrum's colour rows (text rows FIRST to LAST) in VICE and fails if any
+  lands on a raster line those rows are drawn on. Rows: RaistlinBars 6-19,
+  RaistlinMirrorBars 5-18, RaistlinBarsWithLogo 12-22,
+  RaistlinMirrorBarsWithLogo 12-21. Try a CIA multi-speed tune
+  (`psych858o-xtrovert.sid`) as well as a heavy single-speed one.
 - `scripts/piano-lit-count.js <tune.sid> [callsPerFrame] [frames]` after
   changing when the Piano player strikes or lifts a key: plays the tune and
   feeds each frame to the assembled player, then reports how many keys are lit
