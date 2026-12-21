@@ -25,6 +25,30 @@ the peek advances nothing. The peeked SID registers are mirrored to
 voice frequency + envelope into bar targets. Correct but costs two play calls
 plus the per-frame memory save/restore.
 
+### How a voice spreads over the bars (live analysis, methods a and b)
+
+The RaistlinBars family runs the ADSR simulation (`SPECTROMETER_ADSR`) with
+two additions, each its own define so a player can drop it:
+
+- `SPECTROMETER_HARMONICS`: a voice claims its fundamental bar and then the
+  bars of its waveform's harmonic series (`harmonicTable`), harmonic n at
+  log2(n) octaves up and a weight in sixteenths from the Fourier series:
+  triangle odd harmonics weakly, sawtooth all of them, pulse one of three
+  series picked by the pulse width's high nibble (square, 25%, thin), noise
+  a flat 6/16 over the next 12 bars. Without it, every waveform casts octave
+  ghosts at half and quarter level.
+- `SPECTROMETER_VOLUME`: claims are scaled by the chip's `$D418` volume
+  nibble through a follower that rises at once and falls one step every 4
+  frames, so fades show and a `$D418` digi does not flicker the bars. A chip
+  whose mirrored volume has never been non-zero stays at full scale, since the
+  analyse build's mirror only sees play-time writes and many tunes set the
+  volume once in init.
+
+`scripts/test-spectrum-harmonics.js` checks both on the assembled code.
+Measured there for three gated voices, one analysis call costs about 1,300
+cycles with octave ghosts and 2,300 (triangle) to 4,200 (sawtooth) with both
+additions.
+
 ## (c) Precomputed FFT — `SPECTROMETER_BAKED`
 
 The web app renders the tune, FFTs it, and vector-quantizes the 40-bar heights

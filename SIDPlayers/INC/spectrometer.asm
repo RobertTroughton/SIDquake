@@ -104,9 +104,10 @@ neighbourSmoothVals2: .fill MAX_BAR_HEIGHT + 1, floor(i * 12.0 / 100.0)
 .const ENV_DECAY   = 2
 
 //; The bars are log-spaced over 8 octaves, so one octave is a fixed offset of
-//; NUM_FREQUENCY_BARS/8 bars. Each claimed bar also casts "harmonic ghosts"
-//; one octave up at half level and two octaves up at quarter level, faking
-//; the harmonic spread an FFT of the real audio shows.
+//; NUM_FREQUENCY_BARS/8 bars. Each claimed bar also spreads into the bars of
+//; its harmonics, faking the spread an FFT of the real audio shows: by
+//; default octave ghosts at half and quarter level; with SPECTROMETER_HARMONICS
+//; a harmonic series shaped by the voice's waveform (see harmonicTable).
 .const HARMONIC_BAR_STEP = NUM_FREQUENCY_BARS / 8
 
 //; Per-voice envelope state lives in low RAM (loader-independent scratch);
@@ -125,6 +126,52 @@ neighbourSmoothVals2: .fill MAX_BAR_HEIGHT + 1, floor(i * 12.0 / 100.0)
 #if !SPECTROMETER_ADSR_EXTERNAL_TABLES
 attackRateLo: .fill 16, <min(65535, (MAX_BAR_HEIGHT * 256 * 20) / attackMs.get(i))
 attackRateHi: .fill 16, >min(65535, (MAX_BAR_HEIGHT * 256 * 20) / attackMs.get(i))
+#endif
+
+#if SPECTROMETER_HARMONICS
+//; Harmonic series per waveform: (bar offset above the fundamental, weight in
+//; sixteenths of the fundamental's level) pairs, 0-terminated. Harmonic n sits
+//; log2(n) octaves up. Weights follow the waveforms' Fourier series: triangle
+//; odd harmonics at 1/n^2, sawtooth every harmonic at 1/n, a pulse of duty d
+//; |sin(pi*n*d)|/n relative to its fundamental (a square loses the even ones,
+//; a narrow pulse is rich in all of them). Noise has no fundamental: it
+//; spreads at 6/16 over the next NOISE_SPREAD bars instead (ClaimHarmonics).
+.function harmOff(n) { .return round(log(n) / log(2) * HARMONIC_BAR_STEP) }
+harmonicTable:
+hkTriangle:  .byte harmOff(3), 3, harmOff(5), 1, 0
+hkSawtooth:  .byte harmOff(2), 8, harmOff(3), 5, harmOff(4), 4, harmOff(5), 3
+             .byte harmOff(6), 3, harmOff(7), 2, harmOff(8), 2, 0
+hkSquare:    .byte harmOff(3), 5, harmOff(5), 3, harmOff(7), 2, 0
+hkPulse25:   .byte harmOff(2), 11, harmOff(3), 5, harmOff(5), 3, harmOff(6), 4
+             .byte harmOff(7), 2, 0
+hkPulseThin: .byte harmOff(2), 15, harmOff(3), 13, harmOff(4), 10, harmOff(5), 8
+             .byte harmOff(6), 5, harmOff(7), 2, 0
+//; Waveform family (0 triangle, 1 saw) -> series. Pulse is resolved through
+//; pulseKernel, noise has no series.
+familyKernel: .byte hkTriangle - harmonicTable, hkSawtooth - harmonicTable
+.const NOISE_SPREAD = 12
+//; Pulse width high nibble ($D403 & $0F) -> series: near $800 is a square,
+//; the further from it the thinner the pulse (duty d and 1-d sound alike).
+pulseKernel:  .byte hkPulseThin - harmonicTable, hkPulseThin - harmonicTable, hkPulseThin - harmonicTable
+              .byte hkPulse25 - harmonicTable, hkPulse25 - harmonicTable, hkPulse25 - harmonicTable
+              .byte hkSquare - harmonicTable, hkSquare - harmonicTable, hkSquare - harmonicTable, hkSquare - harmonicTable
+              .byte hkPulse25 - harmonicTable, hkPulse25 - harmonicTable, hkPulse25 - harmonicTable
+              .byte hkPulseThin - harmonicTable, hkPulseThin - harmonicTable, hkPulseThin - harmonicTable
+.assert "harmonicTable fits Y indexing", pulseKernel - harmonicTable < 256, true
+#endif
+
+#if SPECTROMETER_VOLUME
+//; Master volume ($D418 low nibble) scales every claim, so volume fades show.
+//; Per chip, a follower that rises at once and falls one step every
+//; VOL_FALL_FRAMES frames, so a $D418 digi (which only shows a random sample
+//; of its 4-bit output once a frame) reads as loud rather than flickering.
+//; Until a chip's mirrored volume has been non-zero the scale stays full: the
+//; analyse build's mirror is the RAM under $D418, which only sees play-time
+//; writes, and many tunes set the volume once in init.
+.const VOL_FALL_FRAMES = 4
+.const volFollow  = $0290   //; 12 bytes, indexed by the chip's first voice
+.const volFallCtr = $029c   //; 12 bytes
+.const volSeen    = $02a8   //; 12 bytes
 #endif
 
 #endif
@@ -218,6 +265,9 @@ AnalyzeSIDRegisters:
 //; =============================================================================
 
 AnalyzeSIDChip:
+#if SPECTROMETER_ADSR && SPECTROMETER_VOLUME
+    jsr VolumeFollow
+#endif
     // Analyze voice 0
     jsr AnalyzeSingleVoice
 
@@ -457,16 +507,23 @@ EnvRelease:
 //; Claim bar X for this voice at its envelope level (claims on a shared bar
 //; ADD together, saturating at MAX_BAR_HEIGHT - so simultaneous voices
 //; reinforce a bar instead of the loudest silently hiding the rest), plus
-//; octave ghosts at half and quarter level. No voiceRelease/barVoiceMap
-//; bookkeeping here: ringing voices keep claiming their bar with live
-//; falling targets, so UpdateBars' decay path only handles abandoned bars
-//; via the proportional cap.
+//; its harmonics (octave ghosts, or the waveform's series). No
+//; voiceRelease/barVoiceMap bookkeeping here: ringing voices keep claiming
+//; their bar with live falling targets, so UpdateBars' decay path only
+//; handles abandoned bars via the proportional cap.
 EnvClaimBar:
     ldy zpVoiceIdx
     lda envWave, y
     and #$18                    //; mask: low RAM is garbage on the first frames
     sta waveFamilyCur
     lda envLevelHi, y
+#if SPECTROMETER_VOLUME
+    jsr ScaleByVolume
+#endif
+#if SPECTROMETER_HARMONICS
+    jsr ClaimBarAtLevel         //; the fundamental
+    jmp ClaimHarmonics
+#else
     ldy #3                      //; the note's bar + 2 octave ghosts
 !claimLoop:
     jsr ClaimBarAtLevel
@@ -480,8 +537,185 @@ EnvClaimBar:
     bne !claimLoop-
 !ghostsDone:
     rts
+#endif
 
 waveFamilyCur: .byte 0
+
+#if SPECTROMETER_HARMONICS
+//; X = fundamental bar, A = its level. Claims each harmonic of the voice's
+//; waveform at level * weight / 16, built from level/2, /4, /8 and /16 by the
+//; weight's bits. zpRegPtr still points at the voice (for the pulse width).
+ClaimHarmonics:
+    stx harmBase
+    lsr
+    sta harmL1
+    lsr
+    sta harmL2
+    lsr
+    sta harmL3
+    lsr
+    sta harmL4
+    lda waveFamilyCur
+    cmp #$18
+    beq !noise+
+    cmp #$10
+    bne !notPulse+
+    ldy #3
+    lda (zpRegPtr), y
+    and #$0f
+    tay
+    lda pulseKernel, y
+    tay
+    jmp !next+
+!notPulse:
+    lsr
+    lsr
+    lsr
+    tay
+    lda familyKernel, y
+    tay
+!next:
+    lda harmonicTable, y
+    beq !done+
+    clc
+    adc harmBase
+    cmp #NUM_FREQUENCY_BARS
+    bcs !done+                  //; offsets ascend: the rest are off the right edge
+    tax
+    lda harmonicTable + 1, y
+    sta harmWeight
+    lda #$00
+    lsr harmWeight
+    bcc !b1+
+    clc
+    adc harmL4
+!b1:
+    lsr harmWeight
+    bcc !b2+
+    clc
+    adc harmL3
+!b2:
+    lsr harmWeight
+    bcc !b3+
+    clc
+    adc harmL2
+!b3:
+    lsr harmWeight
+    bcc !b4+
+    clc
+    adc harmL1
+!b4:
+    cmp #$00                    //; Z from the sum, not from the last shift
+    beq !skip+
+    jsr ClaimBarAtLevel         //; preserves Y
+!skip:
+    iny
+    iny
+    bne !next-                  //; (always: the tables are far shorter than 256)
+!done:
+    rts
+!noise:
+    lda harmL2                  //; 6/16 = 1/4 + 1/8
+    clc
+    adc harmL3
+    beq !done-
+    ldy #NOISE_SPREAD
+!spread:
+    inx
+    cpx #NUM_FREQUENCY_BARS
+    bcs !done-
+    jsr ClaimBarAtLevel
+    dey
+    bne !spread-
+    rts
+
+harmBase:   .byte 0
+harmWeight: .byte 0
+harmL1:     .byte 0
+harmL2:     .byte 0
+harmL3:     .byte 0
+harmL4:     .byte 0
+#endif
+
+#if SPECTROMETER_VOLUME
+//; Once per chip, zpRegPtr at the chip's mirror: follow its volume nibble and
+//; set volScale (0..16, sixteenths) for this chip's claims.
+VolumeFollow:
+    lda volReady                //; low RAM holds KERNAL state after load:
+    bne !ready+                 //; clear the follower once, on the first call
+    ldy #11
+!clear:
+    sta volFollow, y
+    sta volSeen, y
+    dey
+    bpl !clear-
+    inc volReady
+!ready:
+    ldy #$18
+    lda (zpRegPtr), y
+    and #$0f
+    ldx zpVoiceIdx
+    ldy volSeen, x
+    bne !seen+
+    tay
+    beq !full+                  //; never yet non-zero: volume unknown
+    lda #$01
+    sta volSeen, x
+    tya
+!seen:
+    cmp volFollow, x
+    bcc !falling+
+    sta volFollow, x
+    lda #VOL_FALL_FRAMES
+    sta volFallCtr, x
+    bne !scale+                 //; (always)
+!falling:
+    dec volFallCtr, x
+    bne !scale+
+    lda #VOL_FALL_FRAMES
+    sta volFallCtr, x
+    dec volFollow, x
+!scale:
+    lda volFollow, x
+    cmp #$08                    //; 0..15 -> 0..16: +1 from 8 up, so 15 is exact
+    adc #$00
+    sta volScale
+    rts
+!full:
+    lda #16
+    sta volScale
+    rts
+
+//; A = level -> A = level * volScale / 16. Preserves X.
+ScaleByVolume:
+    ldy volScale
+    cpy #16
+    beq !done+
+    sta zpTempByte
+    tya
+    asl
+    asl
+    asl
+    asl
+    sta volBits
+    lda #$00
+    ldy #4
+!bit:
+    lsr zpTempByte              //; level/2, /4, /8, /16
+    asl volBits                 //; volume bit 3, 2, 1, 0
+    bcc !skip+
+    clc
+    adc zpTempByte
+!skip:
+    dey
+    bne !bit-
+!done:
+    rts
+
+volScale: .byte 16
+volBits:  .byte 0
+volReady: .byte 0
+#endif
 
 //; X = bar, A = level. Adds the claim into the per-frame accumulator,
 //; saturating at MAX_BAR_HEIGHT (UpdateBars consumes and clears it each

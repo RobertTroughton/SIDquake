@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// test-spectrum-harmonics.js - run the live ADSR bar analysis
+// (SIDPlayers/INC/spectrometer.asm, SPECTROMETER_HARMONICS + SPECTROMETER_VOLUME)
+// in the 6510 emulator and check what one voice claims.
+//
+//   harmonics  each waveform claims its fundamental bar at the envelope level
+//              and the bars of its harmonic series at level * weight / 16:
+//              a square has no even harmonics, a sawtooth has all of them,
+//              the pulse width picks the series, noise spreads evenly.
+//   volume     the $D418 nibble scales every claim; a chip whose volume has
+//              never read non-zero is shown at full scale; a falling volume is
+//              followed one step every four frames.
+//
+// Usage: node scripts/test-spectrum-harmonics.js
+// Requires java (KickAss) and public/sidquake.wasm. Exits non-zero on failure.
+
+const { execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const ENTRY = 0x0800;
+const NUM_BARS = 40;
+const MAX = 14 * 8 - 1;
+const BARS_PER_OCTAVE = NUM_BARS / 8;
+
+// The series, written out from the waveforms' Fourier series independently of
+// the assembler tables: [harmonic number, weight in sixteenths].
+const off = (n) => Math.round(Math.log2(n) * BARS_PER_OCTAVE);
+const SERIES = {
+    triangle: [[3, 3], [5, 1]],
+    sawtooth: [[2, 8], [3, 5], [4, 4], [5, 3], [6, 3], [7, 2], [8, 2]],
+    square: [[3, 5], [5, 3], [7, 2]],
+    pulse25: [[2, 11], [3, 5], [5, 3], [6, 4], [7, 2]],
+    pulseThin: [[2, 15], [3, 13], [4, 10], [5, 8], [6, 5], [7, 2]],
+};
+
+// level * w / 16 the way the 6502 builds it: level/2, /4, /8, /16 by w's bits.
+function weigh(level, w) {
+    let sum = 0;
+    for (let bit = 3, part = level >> 1; bit >= 0; bit--, part >>= 1) {
+        if (w & (1 << bit)) sum += part;
+    }
+    return sum;
+}
+
+function expected(level, series, base) {
+    const want = new Array(NUM_BARS).fill(0);
+    want[base] = level;
+    for (const [n, w] of series) {
+        const o = off(n);
+        if (base + o >= NUM_BARS) break;
+        want[base + o] = Math.min(MAX, want[base + o] + weigh(level, w));
+    }
+    return want;
+}
+
+let failures = 0;
+function check(ok, what, detail) {
+    console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}${detail && !ok ? '\n       ' + detail : ''}`);
+    if (!ok) failures++;
+}
+
+function assemble() {
+    const out = path.join(os.tmpdir(), 'spectrum-harmonics-test.bin');
+    execFileSync('java', ['-jar', path.join(ROOT, 'KickAss.jar'),
+        path.join(ROOT, 'SIDPlayers/tests/SpectrumHarmonicsTest.asm'),
+        '-binfile', '-o', out], { cwd: ROOT, stdio: 'pipe' });
+    return fs.readFileSync(out);
+}
+
+async function main() {
+    const bin = assemble();
+    const factory = require(path.join(ROOT, 'public/sidquake.js'));
+    const m = await factory({ wasmBinary: fs.readFileSync(path.join(ROOT, 'public/sidquake.wasm')),
+                              print: () => {}, printErr: () => {} });
+    const LOAD = 0x0700;   // the harness's data block sits below the code
+    const write = (addr, bytes) => {
+        const p = m._malloc(bytes.length);
+        m.HEAPU8.set(bytes, p);
+        m._cpu_load_memory(addr, p, bytes.length);
+        m._free(p);
+    };
+    const read = (a) => m._cpu_read_memory(a);
+    const word = (a) => read(a) | (read(a + 1) << 8);
+
+    function fresh() {
+        m._cpu_init();
+        write(0x0200, new Uint8Array(0x100));   // envelope + volume state
+        write(LOAD, bin);
+    }
+    const mirror = () => word(ENTRY + 3);
+    const targets = () => word(ENTRY + 5);
+    function voice(regs) {   // voice 1 of chip 1, plus the volume register
+        const r = new Uint8Array(25);
+        r.set(regs.voice, 0);
+        r[0x18] = regs.volume;
+        write(mirror(), r);
+    }
+    function frame() {
+        write(targets(), new Uint8Array(NUM_BARS));   // UpdateBars would consume these
+        if (m._cpu_execute_function(ENTRY, 200000) === 0) throw new Error('analysis did not return');
+        return Array.from({ length: NUM_BARS }, (_, i) => read(targets() + i));
+    }
+
+    // Gate on, attack 0 (full on the first frame), sustain 15, a mid-range pitch.
+    const note = (wave, pw = 0x800) => [0x00, 0x18, pw & 0xff, pw >> 8, wave | 1, 0x00, 0xF0];
+
+    console.log('harmonics');
+    const cases = [
+        ['triangle', note(0x10), SERIES.triangle],
+        ['sawtooth', note(0x20), SERIES.sawtooth],
+        ['square pulse ($800)', note(0x40, 0x800), SERIES.square],
+        ['25% pulse ($400)', note(0x40, 0x400), SERIES.pulse25],
+        ['25% pulse mirrored ($C00)', note(0x40, 0xC00), SERIES.pulse25],
+        ['thin pulse ($100)', note(0x40, 0x100), SERIES.pulseThin],
+    ];
+    let base = -1;
+    for (const [name, regs, series] of cases) {
+        fresh();
+        voice({ voice: regs, volume: 15 });
+        const got = frame();
+        base = got.findIndex(v => v > 0);
+        const want = expected(MAX, series, base);
+        check(base >= 0 && got.every((v, i) => v === want[i]), name,
+            `got  ${got.join(',')}\n       want ${want.join(',')}`);
+    }
+    {
+        fresh();
+        voice({ voice: note(0x80), volume: 15 });
+        const got = frame();
+        const b = got.findIndex(v => v > 0);
+        const want = new Array(NUM_BARS).fill(0);
+        want[b] = MAX;
+        for (let o = 1; o <= 12 && b + o < NUM_BARS; o++) want[b + o] = weigh(MAX, 6);
+        check(got.every((v, i) => v === want[i]), 'noise spreads evenly over 12 bars',
+            `got  ${got.join(',')}\n       want ${want.join(',')}`);
+    }
+    {
+        fresh();
+        // A pitch high enough that most of the series falls off the right edge.
+        voice({ voice: [0x00, 0xE0, 0, 8, 0x21, 0x00, 0xF0], volume: 15 });
+        const got = frame();
+        const b = got.findIndex(v => v > 0);
+        check(b >= NUM_BARS - 6 && got.every((v, i) => v === expected(MAX, SERIES.sawtooth, b)[i]),
+            'harmonics past the last bar are dropped', got.join(','));
+    }
+
+    console.log('volume');
+    const volScale = () => read(word(ENTRY + 7));
+    const fundamental = (bars) => bars[bars.findIndex(v => v > 0)] || 0;
+    {
+        fresh();
+        voice({ voice: note(0x10), volume: 0 });
+        const bars = frame();
+        check(volScale() === 16 && fundamental(bars) === MAX,
+            'volume never non-zero reads as full', `scale ${volScale()}, bar ${fundamental(bars)}`);
+    }
+    for (const [vol, scale] of [[15, 16], [8, 9], [7, 7], [1, 1]]) {
+        fresh();
+        voice({ voice: note(0x10), volume: vol });
+        const bars = frame();
+        const want = scale === 16 ? MAX : weigh(MAX, scale);
+        check(volScale() === scale && fundamental(bars) === want,
+            `volume ${vol} scales by ${scale}/16`, `scale ${volScale()}, bar ${fundamental(bars)} (want ${want})`);
+    }
+    {
+        fresh();
+        voice({ voice: note(0x10), volume: 12 });
+        frame();
+        voice({ voice: note(0x10), volume: 4 });
+        const seen = [];
+        for (let f = 0; f < 40; f++) { frame(); seen.push(volScale()); }
+        // 12 -> scale 13; each step down takes 4 frames until 4 (scale 4).
+        const want = [];
+        for (let f = 1, v = 12; f <= 40; f++) { if (f % 4 === 0 && v > 4) v--; want.push(v + (v >= 8 ? 1 : 0)); }
+        check(seen.every((v, i) => v === want[i]), 'a falling volume is followed one step per 4 frames',
+            `got  ${seen.join(',')}\n       want ${want.join(',')}`);
+        voice({ voice: note(0x10), volume: 15 });
+        frame();
+        check(volScale() === 16, 'a rising volume is followed at once', `scale ${volScale()}`);
+    }
+
+    console.log(failures ? `\n${failures} failure(s)` : '\nall spectrum harmonic checks pass');
+    process.exit(failures ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

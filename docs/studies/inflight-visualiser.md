@@ -180,7 +180,9 @@ does not carry in any standard form.
 
 ## Candidates to borrow
 
-Not done; listed for a decision.
+1 and 2 are prototyped in the RaistlinBars family (`SPECTROMETER_HARMONICS`,
+`SPECTROMETER_VOLUME`; see `SIDPlayers/BAR_HEIGHT_METHODS.md`). 3 and 4 are
+not done.
 
 1. Per-waveform harmonic kernels in place of the octave ghosts, chosen from
    `$D404` (and pulse width from `$D402`/`$D403`) in the register mirror.

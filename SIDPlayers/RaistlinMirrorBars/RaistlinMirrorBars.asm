@@ -186,6 +186,10 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; room the baked decode tables need in this otherwise-full bank).
 #if !SPECTROMETER_BAKED
 #define SPECTROMETER_ADSR
+//; Harmonic series shaped by the waveform, and claims scaled by $D418
+//; volume - see INC/spectrometer.asm.
+#define SPECTROMETER_HARMONICS
+#define SPECTROMETER_VOLUME
 #endif
 
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
