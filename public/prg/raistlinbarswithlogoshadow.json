@@ -428,17 +428,17 @@
   "relocCodeTableNoEnv": "prg/raistlinbarswithlogonoenvshadow.codereloc.json",
   "frameBudget": {
     "on": {
-      "fixed": 1788,
-      "perChip": 1976,
+      "fixed": 1827,
+      "perChip": 1900,
       "peek": 0,
-      "renderCycles": 9300,
-      "frameCycles": 19650
+      "renderCycles": 9400,
+      "frameCycles": 17100
     },
     "off": {
-      "fixed": 2090,
-      "perChip": 1049,
+      "fixed": 1819,
+      "perChip": 1335,
       "peek": 0,
-      "renderCycles": 8100,
+      "renderCycles": 7700,
       "frameCycles": 19650
     }
   },
