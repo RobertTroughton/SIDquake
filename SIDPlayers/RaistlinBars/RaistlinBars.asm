@@ -23,7 +23,7 @@
 
 .const NUM_FREQUENCY_BARS				= 40
 
-.const TOP_SPECTRUM_HEIGHT				= 11
+.const TOP_SPECTRUM_HEIGHT				= 14
 .const BOTTOM_SPECTRUM_HEIGHT			= 3
 
 //; =============================================================================
@@ -127,7 +127,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 
 .const SONG_TITLE_LINE					= 0
 .const ARTIST_NAME_LINE					= 23
-.const SPECTRUM_START_LINE				= 6
+.const SPECTRUM_START_LINE				= 5
 .const REFLECTION_SPRITES_YVAL			= 50 + (SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT) * 8 + 3
 
 .eval setSeed(55378008)
@@ -154,7 +154,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 .const COLOR_TABLE_SIZE					= MAX_BAR_HEIGHT + 9
 
 //; Voice Waveform colour mode: bar height quantized to 8 brightness levels
-//; (MAX_BAR_HEIGHT=87 >> 4 = 0..5) within each waveform family's ramp
+//; (MAX_BAR_HEIGHT=111 >> 4 = 0..6) within each waveform family's ramp
 .const WAVE_LEVEL_SHIFT					= 4
 
 //; heightToColor is a CPU-read lookup that the exporter injects into the graphics

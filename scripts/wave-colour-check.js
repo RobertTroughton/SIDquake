@@ -35,7 +35,7 @@ const { Monitor, assemble, findCodePage } = require('./frame-profile.js');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const PLAYERS = {
-    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', split: 'BarColourHandler', row: 6 },
+    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', split: 'BarColourHandler', row: 5 },
     mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', split: 'BarColourHandler', row: 5 },
     barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', split: 'SpectrometerDisplayIRQ', row: 12 },
     mirrorlogo: { asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', split: 'SpectrometerDisplayIRQ', row: 12 }

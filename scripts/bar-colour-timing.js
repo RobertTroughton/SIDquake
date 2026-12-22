@@ -13,7 +13,7 @@
  * Needs VICE (`apt-get install -y vice xvfb`; ROMs from roms/). Rows are the
  * player's SPECTRUM_START_LINE and its row count:
  *
- *   node scripts/bar-colour-timing.js export.prg --rows=6-19          RaistlinBars
+ *   node scripts/bar-colour-timing.js export.prg --rows=5-21          RaistlinBars
  *   node scripts/bar-colour-timing.js export.prg --rows=5-18          RaistlinMirrorBars
  *   node scripts/bar-colour-timing.js export.prg --rows=12-22         RaistlinBarsWithLogo
  *   node scripts/bar-colour-timing.js export.prg --rows=12-21         RaistlinMirrorBarsWithLogo

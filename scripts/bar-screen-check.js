@@ -30,7 +30,7 @@ const { Monitor, assemble, findCodePage } = require('./frame-profile.js');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // Each player's .asm constants.
 const PLAYERS = {
-    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', top: 11, bottom: 3, startLine: 6, reflectionShift: 2 },
+    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', top: 14, bottom: 3, startLine: 5, reflectionShift: 2 },
     mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', top: 7, bottom: 0, startLine: 5 },
     barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', top: 8, bottom: 3, startLine: 12, reflectionShift: 1 },
     mirrorlogo: { asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', top: 5, bottom: 0, startLine: 12 }

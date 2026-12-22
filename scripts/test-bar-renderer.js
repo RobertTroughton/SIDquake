@@ -27,7 +27,7 @@ const COLOUR_MODE = BASE + 0x60;
 const BEAM = 0x0334;
 const FRAMES = 400;
 const PLAYERS = [
-    { name: 'RaistlinBars', top: 11, bottom: 3, start: 6, reflectionShift: 2, levelShift: 4, table: BANK + 0x2d80 },
+    { name: 'RaistlinBars', top: 14, bottom: 3, start: 5, reflectionShift: 2, levelShift: 4, table: BANK + 0x2d80 },
     { name: 'RaistlinMirrorBars', top: 7, mirror: true, start: 5, levelShift: 3, table: BANK + 0x2e00 },
     { name: 'RaistlinBarsWithLogo', top: 8, bottom: 3, start: 12, reflectionShift: 1, levelShift: 3, table: BANK + 0x2dc0 },
     { name: 'RaistlinMirrorBarsWithLogo', top: 5, mirror: true, start: 12, levelShift: 3, table: null }

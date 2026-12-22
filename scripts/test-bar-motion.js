@@ -21,7 +21,7 @@ const { assemble } = require('./frame-profile.js');
 const ROOT = path.join(__dirname, '..');
 const BASE = 0x1000, BARS = 40;
 const PLAYERS = [
-    { name: 'RaistlinBars', max: 87 },
+    { name: 'RaistlinBars', max: 111 },
     { name: 'RaistlinMirrorBars', max: 55 },
     { name: 'RaistlinBarsWithLogo', max: 63 },
     { name: 'RaistlinMirrorBarsWithLogo', max: 39 }
