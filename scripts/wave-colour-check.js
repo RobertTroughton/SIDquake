@@ -22,7 +22,8 @@
  * Height colour export. Exits non-zero when more than --limit percent (default
  * 1) of bar-frames show another height's colour. Use an
  * ordinary tune: one whose play calls fill most of the frame leaves too little
- * of the border for the colours, and shows several percent a frame late. Needs VICE and java, as
+ * of the border for the colours, and shows several percent a frame late. So
+ * does an FFT export in Height mode, where most bars change every frame. Needs VICE and java, as
  * frame-profile.js.
  */
 const fs = require('fs');

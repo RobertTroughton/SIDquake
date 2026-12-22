@@ -155,7 +155,8 @@ band and hides anything that goes wrong at its bottom edge.
   after changing how or when a Raistlin bar player colours its bars: compares
   each bar's colour RAM with the colour of the height it is shown at, once a
   frame in VICE, and fails above 1% (`--limit`) of bar-frames in another
-  height's colour. Also prints the share of bar-frames shown in each C64
+  height's colour. Use an ordinary tune: a very heavy one, or an FFT export in
+  Height mode, shows a few percent one frame late. Also prints the share of bar-frames shown in each C64
   colour. `--height` for a Height colour export.
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`
   after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer
