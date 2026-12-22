@@ -26,7 +26,7 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..');
 const ENTRY = 0x0800;
 const NUM_BARS = 40;
-const MAX = 11 * 8 - 1;
+const MAX = 14 * 8 - 1;
 const BARS_PER_OCTAVE = NUM_BARS / 8;
 
 // The series, written out from the waveforms' Fourier series independently of

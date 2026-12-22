@@ -5,13 +5,13 @@
  *
  * The bar players draw into the hidden one of two screens and then flip
  * currentScreenBuffer; a raster handler below the spectrum hands the flipped
- * buffer to the VIC (the $d018 operand at EcmD018, or SpectrometerDisplayIRQ's
- * at SpectrometerD018 in the logo players). Until that handler has run, the
+ * buffer to the VIC ($d018, or SpectrometerDisplayIRQ's operand at
+ * SpectrometerD018 in the logo players). Until that handler has run, the
  * buffer the main loop would draw into next is still the one on screen, and
  * drawing it then chases the beam: bars break up where the raster crosses
  * them. This boots an export, stops on every RenderBars and fails when the
  * buffer it is about to draw (the one currentScreenBuffer does not name) is
- * the one the handed-over operand shows.
+ * the one handed over.
  *
  *   node scripts/buffer-race-check.js export.prg [--mirror] [--logo] [--define=NAME] [--renders=300]
  *
@@ -28,8 +28,8 @@ const { Monitor, assemble, findCodePage } = require('./frame-profile.js');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const PLAYERS = {
-    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm', operand: 'EcmD018' },
-    mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm', operand: 'EcmD018' },
+    bars: { asm: 'SIDPlayers/RaistlinBars/RaistlinBars.asm' },
+    mirror: { asm: 'SIDPlayers/RaistlinMirrorBars/RaistlinMirrorBars.asm' },
     barslogo: { asm: 'SIDPlayers/RaistlinBarsWithLogo/RaistlinBarsWithLogo.asm', operand: 'SpectrometerD018' },
     mirrorlogo: { asm: 'SIDPlayers/RaistlinMirrorBarsWithLogo/RaistlinMirrorBarsWithLogo.asm', operand: 'SpectrometerD018' }
 };
@@ -72,7 +72,7 @@ const PLAYERS = {
         for (let r = 0; r < renders; r++) {
             await mon.cmd('x', 60000);
             const shown = await byte(at('currentScreenBuffer'));
-            const handed = await byte(at(operand) + 1);
+            const handed = await byte(operand ? at(operand) + 1 : 0xd018);
             // RenderBars draws the buffer currentScreenBuffer does not name.
             const target = values[shown ^ 1] >> 4;
             seen++;

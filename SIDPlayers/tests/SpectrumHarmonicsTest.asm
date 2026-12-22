@@ -18,7 +18,7 @@
 //; Constants the spectrometer module expects from its host player. These match
 //; RaistlinBars.
 .const NUM_FREQUENCY_BARS   = 40
-.const TOP_SPECTRUM_HEIGHT  = 11
+.const TOP_SPECTRUM_HEIGHT  = 14
 .const MAX_BAR_HEIGHT       = TOP_SPECTRUM_HEIGHT * 8 - 1
 .const BAR_INCREASE_RATE    = 1
 .const BAR_DECREASE_RATE    = 1

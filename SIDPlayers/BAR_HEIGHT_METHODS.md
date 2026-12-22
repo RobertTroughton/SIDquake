@@ -300,15 +300,19 @@ directory and diffs against the committed artifacts instead of overwriting them.
 
 ## Which one the app picks
 
-Selecting a bar card lands on **(a) modified-memory** — "VU meter · Clever" in
-the UI (`selectVisualizer` in `public/ui.js`). It works on any tune, needs no
+In the UI (a) is "VU Meter", (b) "VU Meter (light)" and (c) "Spectrometer"
+(`dataSourceName` in `public/visualizer-registry.js`; the Piano's two are
+"Standard" and "Light").
+
+Selecting a bar card lands on **(a) modified-memory** (`selectVisualizer` in `public/ui.js`). It works on any tune, needs no
 precomputed stream in RAM, keeps every subtune of a multi-song file, and exports
-with nothing to render first. Method (c) looks better and is one click away on
-the Method panel, but it has to render the whole tune and store it, which caps
+with nothing to render first. Method (c) is one click away on the Method panel,
+but it has to render the whole tune and store it, which caps
 how much of a non-repeating tune it can show — not something a first export
-should opt into silently. A method the user chooses is remembered for the
-session and tried first on the next tune; anything that cannot be built for the
-tune in hand (calls/frame, SID count, memory) is skipped in that order.
+should opt into silently. A method the user chooses is tried first on the next
+tune until the page is reloaded (it is not stored: each visit starts on (a)).
+When a method cannot be built for the tune in hand (calls/frame, SID count,
+memory) the order is (a), (b), (c).
 
 Method (c) is offered for a file of several tunes only once the Song tab's
 "Export just this tune" is ticked: the stream is baked from one subtune, so

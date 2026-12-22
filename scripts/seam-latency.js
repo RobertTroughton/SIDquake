@@ -38,15 +38,6 @@
  * frame (they do water duty in between); the other logo players set their
  * curtain up once at init.
  *
- * --watch=ecmoff measures RaistlinBarsWithLogo's ECM-off writes (EcmOffHandler).
- * The spectrum's last line (234) runs straight into the title row (235, a
- * badline), so `sty $d021 / sta $d011 / stx $d018` have to land after line
- * 234's last pixel and before line 235's first fetch. The check takes those
- * bounds as --after (line 234 cycle the first write may land on, default 57)
- * and --before (line 235 cycle the last one must land by, default 15:
- * measured in VICE screenshots: with the writes at ECM_OFF_DELAY_NOPS 17 plus
- * 4 cycles the title row is clean, plus 8 cycles its first line breaks).
- *
  * The C64 ROMs come from the ones committed under roms/.
  */
 
@@ -146,9 +137,6 @@ const SPLIT_WRITES = ['8d', '11', 'd0', '8e', '21', 'd0', '8c', '18', 'd0'];
  */
 const NAME_WRITES = ['a9', '1b', '8d', '11', 'd0'];
 
-/** RaistlinBarsWithLogo's EcmOffHandler: sty $d021 / sta $d011 / stx $d018. */
-const ECMOFF_WRITES = ['8c', '21', 'd0', '8d', '11', 'd0', '8e', '18', 'd0'];
-
 
 (async () => {
     const args = process.argv.slice(2);
@@ -191,7 +179,7 @@ const ECMOFF_WRITES = ['8c', '21', 'd0', '8d', '11', 'd0', '8e', '18', 'd0'];
         mon = await Monitor.connect(port);
         await mon.drain(4000);
 
-        const pattern = watch === 'name' ? NAME_WRITES : watch === 'ecmoff' ? ECMOFF_WRITES : SPLIT_WRITES;
+        const pattern = watch === 'name' ? NAME_WRITES : SPLIT_WRITES;
         const hunt = await mon.cmd('hunt 0400 cfff ' + pattern.join(' '), 20000);
         // Strip the monitor's own `(C:$xxxx)` prompts first - the PC they carry
         // looks exactly like a hunt result and sorts ahead of the real one.
@@ -235,32 +223,6 @@ const ECMOFF_WRITES = ['8c', '21', 'd0', '8d', '11', 'd0', '8e', '18', 'd0'];
             console.log('  $' + live.toUpperCase() + ' is the one that runs (' +
                 per.get(live) + ' of ' + seen.length + ' hits)');
             seen = seen.filter(s => s.addr === live);
-        }
-
-        if (watch === 'ecmoff') {
-            // The break is on the sty's first cycle; a store writes on its
-            // fourth, and the three stores are four cycles apart. Positions are
-            // counted in cycles from the start of line 234.
-            const lastLine = Number(arg('line', '234'));
-            const after = Number(arg('after', '57'));
-            const before = PAL_LINE_CYCLES + Number(arg('before', '15'));
-            const at = (s) => (s.line - lastLine) * PAL_LINE_CYCLES + s.cycle;
-            const first = seen.map(s => at(s) + 3), last = seen.map(s => at(s) + 11);
-            const hist = new Map();
-            for (const f of first) hist.set(f, (hist.get(f) || 0) + 1);
-            console.log('\nfirst ECM-off write, cycles from the start of line ' + lastLine + ', over ' + seen.length + ' frames:');
-            for (const [c, n] of [...hist.entries()].sort((a, b) => a[0] - b[0]))
-                console.log('  ' + String(c).padStart(4) + '  x' + n);
-            const early = first.filter(c => c < after).length, late = last.filter(c => c > before).length;
-            check(early === 0, 'no write before line ' + lastLine + "'s last pixel (cycle " + after + ')',
-                early + ' of ' + seen.length + ' early; earliest ' + Math.min(...first));
-            check(late === 0, 'every write before the title row\'s first fetch (line ' + (lastLine + 1) +
-                ' cycle ' + (before - PAL_LINE_CYCLES) + ')',
-                late + ' of ' + seen.length + ' late; latest ' + Math.max(...last));
-            if (mon) mon.close();
-            try { process.kill(-vice.pid, 'SIGKILL'); } catch (e) { /* already gone */ }
-            if (!keep) console.log('(working dir ' + dir + ')');
-            process.exit(failures ? 1 : 0);
         }
 
         const counts = new Map();

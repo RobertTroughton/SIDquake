@@ -40,8 +40,16 @@ The rest:
 - `scripts/test-logo-fit.js`: the logo placement maths.
 - `scripts/test-c64-render.js`, `scripts/test-image-memory.js`: the C64 preview
   matches the export, and converted pictures keep their real memory footprint.
-- `scripts/test-gfx-reserve.js`: graphics a bar player builds at startup (the
-  ECM charset copy) are kept clear of the tune, code and baked data in an export.
+- `scripts/test-gfx-reserve.js`: graphics a player builds at startup
+  (`extraGraphics`; a made-up block, since no shipped config has one) are kept
+  clear of the tune, code and baked data in an export.
+- `scripts/test-bar-renderer.js`: the Raistlin players' renderer
+  (`INC/barrender.asm`), assembled and run in the 6510 emulator on random bar
+  heights: both screens match a full redraw, colour RAM matches the colour
+  table, and no colour is written while the beam is in the spectrum
+  (`--cycles` prints the cost).
+- `scripts/test-bar-motion.js`: `UpdateBars` in the same players, every height
+  against every target (`--cycles` prints the cost).
 - `scripts/test-resid-engine.js`: the reSID engine the fast song-length scan
   renders with: pitch, play clock, stack, play-address-0 and subtune handling.
 - `scripts/test-worklet.js`: the AudioWorklet asks again when a request comes
@@ -85,7 +93,7 @@ isn't a dependency (`npm install --no-save playwright`):
 |---|---|
 | `scripts/mobile-layout-check.js` | HVSC and Studio modals at phone widths, and the HVSC embed's Select staying on screen in portrait and landscape |
 | `scripts/logo-drop-check.js` | picking a logo lands in the input the exporter reads |
-| `scripts/studio-smoke-check.js` | load a SID -> Studio -> background analysis -> export manifest, and the sticky visualizer choice; an export mid-scan leaves the length and loop out, one after the scan includes them; the length notice's style, the Generate nudge, and both going away when another tune loads; the footer's measuring indicator, its "calculated" result and its fade |
+| `scripts/studio-smoke-check.js` | load a SID -> Studio -> background analysis -> export manifest, and the sticky visualizer choice; an export mid-scan leaves the length and loop out, one after the scan includes them; the length notice's style, the Generate nudge, and both going away when another tune loads; the footer's measuring indicator, its "calculated" result and its fade; the bars start on the VU Meter on every visit. Builds the share-meta and split-index files first if they are missing |
 | `scripts/device-check.js` | a device matrix from iPhone to 2560px desktop: horizontal scrolling, clipped content, tap target and text sizes, contrast, how many HVSC rows fit |
 | `scripts/hvsc-deeplink-check.js` | a `?tune=` link arrives loaded and described, in either index/share-meta order and when the quick play fails; builds its own one-tune mirror |
 | `scripts/player-check.js` | a rejected file leaves the previous tune loaded, Load then Play initialises the C64 once, a chip change restarts on that chip, Play after Pause resumes, the clock trails the engine by what is queued, the VU answer stays with its tune, a play-address-0 tune is refused at export |
@@ -113,8 +121,7 @@ by two scripts that export a real `.prg` and run it in VICE
 - `scripts/seam-latency.js` breaks on the split handler's `$d011` write to
   report how many cycles of margin the switch has left (`--watch=curtain` reads
   sprite 0's Y there instead, i.e. whether the curtain that hides the switch was
-  up at all; `--watch=ecmoff` reports where RaistlinBarsWithLogo's ECM-off
-  writes land between the spectrum's last line and the title row).
+  up at all).
 
 Both take `--method` (which bar data to export with) and share
 `scripts/lib/seam-lib.js`. Run them after touching a logo player's split, with
@@ -144,17 +151,18 @@ band and hides anything that goes wrong at its bottom edge.
   after changing when a Raistlin bar player draws or swaps its screen buffers:
   stops on every redraw in VICE and fails if it draws into the buffer the VIC
   is handed. Use a heavy tune (about one redraw a frame or fewer).
-- `scripts/wave-colour-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--frames=300]`
-  after changing how a Raistlin bar player picks its Voice Waveform colours: reads the
-  four ECM colours and every bar's waveform family each frame in VICE and
-  prints the share of bar-frames shown in each C64 colour, then the colours
-  of the bars at height zero in the buffer on screen, which should all be a
-  ramp's darkest colour (dark grey in the default ramps).
+- `scripts/wave-colour-check.js <export.prg> [--mirror] [--logo] [--height] [--define=NAME] [--frames=300]`
+  after changing how or when a Raistlin bar player colours its bars: compares
+  each bar's colour RAM with the colour of the height it is shown at, once a
+  frame in VICE, and fails above 1% (`--limit`) of bar-frames in another
+  height's colour. Use an ordinary tune: a very heavy one, or an FFT export in
+  Height mode, shows a few percent one frame late. Also prints the share of bar-frames shown in each C64
+  colour. `--height` for a Height colour export.
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`
   after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer
   (`--logo` for the WithLogo player): stops the export in VICE between
   renders and checks every bar cell of both screen buffers against the height
-  and ECM selector the player recorded for it. Exits non-zero on a wrong cell.
+  the player recorded for it. Exits non-zero on a wrong cell.
 - `scripts/piano-write-timing.js <export.prg>` after changing when the Piano
   player writes its keyboard: runs the export in VICE with watchpoints on the
   keyboard's colour and screen RAM and reports the raster line of each write;
@@ -162,7 +170,7 @@ band and hides anything that goes wrong at its bottom edge.
 - `scripts/bar-colour-timing.js <export.prg> --rows=FIRST-LAST [--writes=3000] [--wait=25]`
   after changing when a bar player writes colour RAM: watches stores to the
   spectrum's colour rows (text rows FIRST to LAST) in VICE and fails if any
-  lands on a raster line those rows are drawn on. Rows: RaistlinBars 6-19,
+  lands on a raster line those rows are drawn on. Rows: RaistlinBars 5-21,
   RaistlinMirrorBars 5-18, RaistlinBarsWithLogo 12-22,
   RaistlinMirrorBarsWithLogo 12-21. Try a CIA multi-speed tune
   (`psych858o-xtrovert.sid`) as well as a heavy single-speed one.

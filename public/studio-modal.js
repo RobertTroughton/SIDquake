@@ -531,8 +531,7 @@ class StudioModal {
     }
 
     dataSourceLabel(viz) {
-        if (!viz?.dataSource) return null;
-        return { fft: 'Spectrometer', realtime: 'VU meter · Clever', shadow: 'VU meter · Shadow' }[viz.dataSource] || viz.dataSource;
+        return viz?.dataSourceName || null;
     }
 
     fontName(opt, config) {
@@ -735,7 +734,7 @@ class StudioModal {
         const bits = [viz.name];
         const ds = this.dataSourceLabel(viz);
         if (ds && !viz.name.toLowerCase().includes(ds.split(' ')[0].toLowerCase())) {
-            bits.push(ds.toLowerCase());
+            bits.push(ds);
         }
         for (const g of this.derivedGroups) {
             if (g.kind === 'input') bits.push(g.label.toLowerCase() + ': ' + this.inputSourceLabel(g.input));

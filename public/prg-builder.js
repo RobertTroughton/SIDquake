@@ -1345,7 +1345,7 @@ class SIDquakePRGExporter {
                         const effectType = vizConfig.colorEffectType;
 
                         if (effectType === 'water') {
-                            lineColors = COLOR_PALETTES_DATA.generateLineGradientWater(11, 3, fade);
+                            lineColors = COLOR_PALETTES_DATA.generateLineGradientWater(14, 3, fade);
                         } else if (effectType === 'waterlogo') {
                             lineColors = COLOR_PALETTES_DATA.generateLineGradientWater(8, 3, fade);
                         } else if (effectType === 'mirror') {
@@ -2075,6 +2075,7 @@ class SIDquakePRGExporter {
         // Graphics the player builds at startup below the image (e.g. an ECM
         // charset copied from the bar chars): no bytes to place, but the VIC
         // reads them, so they need the same keep-out as the image.
+        // No shipped config has any at present.
         const extrasAt = (b) => (baseLayout.extraGraphics || []).map(x => {
             const start = b + parseInt(x.addr) - CFG_BASE;
             return { name: x.name, start, end: start + parseInt(x.len) };

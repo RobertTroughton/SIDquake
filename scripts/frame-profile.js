@@ -37,16 +37,16 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const DEFAULT_LABELS = [
     'MusicFrameHandler', 'MusicCall_Frame', 'BackupSIDMemory', 'SIDPlay', 'RestoreSIDMemory',
-    'AnalyzeSIDRegisters', 'FrameCall', 'UpdateBarColors', 'UpdateBars', 'UpdateSprites',
-    'UpdateTimer', 'MusicCall_Other', 'ApplySmoothing', 'RenderBars'
+    'AnalyzeSIDRegisters', 'FrameCall', 'UpdateBars', 'UpdateSprites',
+    'UpdateTimer', 'MusicCall_Other', 'RenderBars', 'CommitBarColours'
 ];
 
 // Main-loop routines: their cost is also reported without the IRQ work that
 // interrupted them (the frame handler up to FrameCall's return, and IRQ_ONLY).
-const MAIN_LOOP = new Set(['ApplySmoothing', 'RenderBars']);
+const MAIN_LOOP = new Set(['RenderBars', 'CommitBarColours']);
 // Routines that run only from an interrupt on their own (not from FrameCall):
-// CIA music calls, and the bar players' colour sweep below the spectrum.
-const IRQ_ONLY = new Set(['MusicCall_Other', 'UpdateBarColors']);
+// CIA music calls.
+const IRQ_ONLY = new Set(['MusicCall_Other']);
 
 /** A line-oriented client for VICE's remote (text) monitor (as vice-play-rate.js). */
 class Monitor {
@@ -59,10 +59,19 @@ class Monitor {
                     c.once('connect', () => res(c));
                     c.once('error', rej);
                 });
-                return new Monitor(s);
+                const mon = new Monitor(s);
+                await mon.settle();
+                return mon;
             } catch (e) { await sleep(500); }
         }
         throw new Error('the remote monitor never came up on port ' + port);
+    }
+    // Stopping the emulator can print more than one prompt, late on a busy
+    // machine; one left over would be taken for the next command's answer.
+    async settle() {
+        this.sock.write('\n');
+        for (let i = 0; i < 100 && !this.buf; i++) await sleep(100);
+        for (let seen = -1; seen !== this.buf.length;) { seen = this.buf.length; await sleep(500); }
     }
     async cmd(line, timeoutMs = 5000) {
         this.buf = '';

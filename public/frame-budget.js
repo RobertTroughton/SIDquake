@@ -9,9 +9,10 @@
 // memory, and a fixed share for the analysis, bar update, splits and stolen
 // cycles) and what is left for the main loop, which smooths and draws the bars
 // (renderCycles a redraw). A redraw starts at
-// a frame call and the next one waits for the next frame call, so a redraw
-// that runs into a second frame halves the rate: frameRate() steps through the
-// frames the same way. The players' figures (frameBudget in their configs) are
+// a frame call, and one that runs into a second frame usually ends with the
+// beam in the spectrum, where its buffer can't be shown yet, so the next one
+// waits for the next frame call and the rate halves: frameRate() steps through
+// the frames that way (a little pessimistic for the heaviest tunes). The players' figures (frameBudget in their configs) are
 // measured in VICE by scripts/calibrate-frame-budget.js.
 
 import { parseSidHeader } from './psid.js';

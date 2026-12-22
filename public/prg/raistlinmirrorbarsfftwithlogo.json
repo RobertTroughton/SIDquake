@@ -21,13 +21,6 @@
       "charsetAddress": "0x7800",
       "charsetSize": "0x700",
       "colorTableAddress": "0x6E00",
-      "extraGraphics": [
-        {
-          "name": "Graphics: ECM bar chars (built at startup)",
-          "addr": "0x4900",
-          "len": "0x00A0"
-        }
-      ],
       "graphicsBase": "0x6DC0",
       "relocSplit": "0x6000",
       "colorEffectModeAddress": "0x4060",

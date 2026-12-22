@@ -21,13 +21,6 @@
       "charsetAddress": "0x7800",
       "charsetSize": "0x700",
       "colorTableAddress": "0x6DC0",
-      "extraGraphics": [
-        {
-          "name": "Graphics: ECM bar chars (built at startup)",
-          "addr": "0x4900",
-          "len": "0x00F0"
-        }
-      ],
       "relocSplit": "0x6000",
       "colorEffectModeAddress": "0x4060",
       "lineGradientColorsAddress": "0x4061",
@@ -427,18 +420,18 @@
   "relocCodeTableNoEnv": "prg/raistlinbarswithlogonoenv.codereloc.json",
   "frameBudget": {
     "on": {
-      "fixed": -41,
-      "perChip": 3184,
+      "fixed": -546,
+      "perChip": 3419,
       "peek": 1,
-      "renderCycles": 10100,
-      "frameCycles": 18050
+      "renderCycles": 7900,
+      "frameCycles": 18100
     },
     "off": {
-      "fixed": 933,
-      "perChip": 1779,
+      "fixed": 920,
+      "perChip": 1820,
       "peek": 1,
-      "renderCycles": 8400,
-      "frameCycles": 17200
+      "renderCycles": 6800,
+      "frameCycles": 18100
     }
   }
 }
