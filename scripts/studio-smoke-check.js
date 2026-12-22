@@ -18,6 +18,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', 'public');
 const SIDS = path.join(__dirname, '..', 'SID');
@@ -91,7 +92,17 @@ async function loadSid(page, file) {
     }, { name: file, b64: bytes.toString('base64') });
 }
 
+// The site build's derived files, which the page is checked against: made here
+// when this checkout has not been built.
+function buildDerived() {
+    for (const [out, script] of [['share-meta', 'build-share-meta.js'], ['hvsc-index-lite.json', 'build-index-split.js']]) {
+        if (fs.existsSync(path.join(__dirname, '..', 'public', out))) continue;
+        execFileSync(process.execPath, [path.join(__dirname, script)], { stdio: 'inherit' });
+    }
+}
+
 (async () => {
+    buildDerived();
     const { chromium } = require('playwright');
     const server = await serve();
     const base = `http://127.0.0.1:${server.address().port}/`;
@@ -459,7 +470,7 @@ async function loadSid(page, file) {
         check('A tune the live bars cannot see says so on the Method panel',
             !vuNote.shown.hidden && /first 0:14/.test(vuNote.shown.text), JSON.stringify(vuNote.shown));
         check('...and points at the method that is unaffected',
-            /best looking/i.test(vuNote.shown.text), vuNote.shown.text);
+            /the spectrometer/i.test(vuNote.shown.text), vuNote.shown.text);
         check('...and the warning goes when the tune is visible', vuNote.cleared,
             JSON.stringify(vuNote));
 
@@ -483,6 +494,7 @@ async function loadSid(page, file) {
                 splitStyleTabs: ids.includes('barstyle') || ids.includes('color'),
                 methodPanel: !!panel,
                 methodCards: document.querySelectorAll('#methodMount .method-card').length,
+                methods: [...document.querySelectorAll('#methodMount .mc-name')].map(e => e.textContent),
                 status: window.studioModal.tabStatus('method').title,
             };
         });
@@ -492,6 +504,9 @@ async function loadSid(page, file) {
             tabs.hasMethodTab && tabs.methodPanel && tabs.methodCards >= 2, JSON.stringify(tabs));
         check('And the rail says which method is in use',
             /vu meter|spectrometer/i.test(tabs.status), tabs.status);
+        check('The VU Meter comes first and is the one chosen',
+            tabs.methods.join() === 'VU Meter,Spectrometer,VU Meter (light)' && tabs.status === 'VU Meter',
+            JSON.stringify(tabs.methods) + ' ' + tabs.status);
         check('A player with no choice of bar data does not carry the tab',
             !tabs.plainIds.includes('method'), tabs.plainIds.join(','));
 
@@ -1155,6 +1170,9 @@ async function loadSid(page, file) {
             !carried.some(k => /^adv[A-Z]/.test(k)), carried.join(', '));
 
         const afterReload = await page.evaluate(async () => {
+            // As left behind by a visit that ended on the Spectrometer.
+            const kept = JSON.parse(localStorage.getItem('sidquakeSession'));
+            localStorage.setItem('sidquakeSession', JSON.stringify({ ...kept, dataSource: 'fft' }));
             // A fresh controller reads the same storage a reload would.
             const fresh = Object.create(UIController.prototype);
             fresh._optionMemory = {};
@@ -1162,6 +1180,7 @@ async function loadSid(page, file) {
             fresh._restoreSessionMemory();
             return {
                 visualizer: fresh._lastVisualizerId,
+                dataSource: fresh._lastDataSource || null,
                 options: fresh._optionMemory,
             };
         });
@@ -1169,6 +1188,9 @@ async function loadSid(page, file) {
             afterReload.visualizer === 'RaistlinBars'
             && afterReload.options[remembered.configId] === remembered.chosen,
             JSON.stringify(afterReload));
+
+        check('But the bars start on the VU Meter again',
+            afterReload.dataSource === null, JSON.stringify(afterReload));
 
         // --- memory the export must leave alone -------------------------------
         const parses = await page.evaluate(() => {
@@ -1568,7 +1590,11 @@ async function loadSid(page, file) {
             // A one-tune file, so nothing here hangs on which tune is measured.
             await loadSid(stale, 'Flex-Lundia.sid');
             await stale.waitForFunction(() => window.uiController.currentFileName === 'Flex-Lundia.sid'
-                && !!window.uiController.selectedVisualizer, null, { timeout: 60000 });
+                && !document.getElementById('busyOverlay').classList.contains('visible'), null, { timeout: 60000 });
+            // The load ends by starting its own scan; let that begin (or answer
+            // from the store) so it cannot start in the middle of the check.
+            await stale.waitForFunction(() => window.uiController.analysisRunning
+                || !!window.uiController.tuneAnalysis, null, { timeout: 60000 });
             const meter = await stale.evaluate(async () => {
                 const ui = window.uiController;
                 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -1984,6 +2010,12 @@ async function loadSid(page, file) {
                 () => document.querySelectorAll('#fileList .file-item').length > 0,
                 null, { timeout: 120000 });
 
+            // The artist link above left the browser on that name's results.
+            await page.evaluate(() => window.hvscBrowser.navigateHome());
+            await page.waitForFunction(
+                () => !!document.querySelector('#fileList .file-item.directory'),
+                null, { timeout: 60000 });
+
             // The directory tree is built from the flat index in one pass.
             const tree = await page.evaluate(async () => {
                 const rows = () => [...document.querySelectorAll('#fileList .file-item')];
@@ -1996,13 +2028,13 @@ async function loadSid(page, file) {
                     rootDirs: root.length,
                     into: name,
                     inside: rows().length,
-                    path: document.getElementById('currentPath')?.textContent || '',
+                    path: document.getElementById('pathBar')?.textContent || '',
                 };
             });
             check('The folder tree lists the archive root', tree.rootDirs > 0,
                 JSON.stringify(tree));
             check('And a folder can be opened to show what is in it',
-                tree.inside > 0 && !!tree.into, JSON.stringify(tree));
+                tree.inside > 0 && !!tree.into && tree.path.endsWith('/' + tree.into), JSON.stringify(tree));
             await page.evaluate(() => window.hvscBrowser.navigateHome());
             await page.waitForTimeout(200);
 

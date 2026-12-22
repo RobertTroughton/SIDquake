@@ -1130,7 +1130,7 @@ class UIController {
             noteMount.innerHTML = `
             <div id="fftMultiSongNote" style="display:none;margin-top:8px;padding:8px 10px;border:1px solid rgba(255,183,77,.4);border-radius:6px;background:rgba(255,183,77,.08);font-size:12px;line-height:1.4">
                 The Spectrometer needs a single tune: tick <b>Only this tune</b> on the Song tab,
-                or pick a live method.
+                or pick the VU Meter.
             </div>`;
         }
         this.updateMultiSongNote();
@@ -1337,9 +1337,9 @@ class UIController {
 
         const requiredCalls = this.analysisResults?.numCallsPerFrame || 1;
         const requiredSidChips = this.analysisResults?.sidChipCount || 1;
-        // Gate a bar card by the group's BEST source (Spectrometer), since that's
-        // the default - a fast/multi-SID tune should still offer the card and just
-        // restrict the "Live from SID" sub-options.
+        // Gate a bar card by the group's most capable source: a fast/multi-SID
+        // tune should still offer the card and just restrict the sources that
+        // can't take it.
         const caps = this.groupCaps(visualizer);
         const tooManyCalls = requiredCalls > caps.maxCalls;
         const tooManySidChips = requiredSidChips > caps.maxSid;
@@ -1557,22 +1557,20 @@ class UIController {
             card.setAttribute('aria-checked', on ? 'true' : 'false');
         });
 
-        // Bar styles default to the VU meter (Clever) source: it reads the tune as
-        // it plays, so it works on any tune, needs no precomputed stream in RAM,
-        // and never truncates a long one. The Spectrometer is the better-looking
-        // option and stays a click away on the Method tab, but it has to render
-        // and store the whole tune first, so it is not what a first export should
-        // silently opt into. If the tune is too fast/multi-SID for the VU meter,
-        // fall back to the first source that can handle it.
-        // A source the user chose earlier in the session is tried first, so a
+        // Bar styles default to the VU Meter (realtime): it reads the tune as it
+        // plays, so it works on any tune, needs no precomputed stream in RAM, and
+        // never truncates a long one. If it can't be built for this tune, the
+        // light VU Meter (shadow) is tried before the Spectrometer, which looks
+        // different and has to render and store the whole tune first.
+        // A source the user chose since the page opened is tried first, so a
         // deliberate "shadow for this release" survives loading the next tune.
         let target = visualizer;
         if (visualizer.dataSourceGroup) {
             const members = VISUALIZERS.filter(v => v.dataSourceGroup === visualizer.dataSourceGroup);
             const byMethod = m => members.find(v => v.dataSource === m);
             const order = this._lastDataSource
-                ? [this._lastDataSource, ...['realtime', 'fft', 'shadow'].filter(m => m !== this._lastDataSource)]
-                : ['realtime', 'fft', 'shadow'];
+                ? [this._lastDataSource, ...['realtime', 'shadow', 'fft'].filter(m => m !== this._lastDataSource)]
+                : ['realtime', 'shadow', 'fft'];
             const preferred = order.map(byMethod).filter(Boolean);
             // Prefer a source that can actually be built for this tune (fits memory
             // + within the calls/SID caps); fall back to calls-usable, then FFT
@@ -1724,7 +1722,6 @@ class UIController {
         if (variant && variant !== this.selectedVisualizer) {
             this.selectedVisualizer = variant;
             this._lastDataSource = method;
-            this._saveSessionMemory();
             this.clearMemoryMap();
             this.updateMultiSongNote();
             this.loadVisualizerOptions(variant);
@@ -1873,10 +1870,12 @@ class UIController {
     }
 
     /**
-     * The player, data source, option values and gallery image picks, so a
-     * reload does not start over. Only gallery picks are kept: a file the user
-     * uploaded cannot be re-read from a name, and storing one would promise
-     * something the next page load could not deliver.
+     * The player, option values and gallery image picks, so a reload does not
+     * start over. The bar data source is left out: every visit starts on the
+     * VU Meter, or one Spectrometer export would make it the default for good.
+     * Only gallery picks are kept: a file the user uploaded cannot be re-read
+     * from a name, and storing one would promise something the next page load
+     * could not deliver.
      */
     _saveSessionMemory() {
         // The option snapshot is a sweep of every control on the Studio panels,
@@ -1900,7 +1899,6 @@ class UIController {
             localStorage.setItem('sidquakeSession', JSON.stringify({
                 v: 1,
                 visualizer: this._lastVisualizerId,
-                dataSource: this._lastDataSource,
                 options,
                 images,
             }));
@@ -1913,7 +1911,6 @@ class UIController {
         catch (e) { return; }
         if (!saved || saved.v !== 1) return;
         this._lastVisualizerId = saved.visualizer || null;
-        this._lastDataSource = saved.dataSource || null;
         if (saved.options && typeof saved.options === 'object') {
             this._optionMemory = { ...saved.options };
         }
@@ -2651,8 +2648,8 @@ class UIController {
     }
 
     // "Method" tab: pick how the bars are generated. Large pros/cons cards for
-    // Spectrometer (baked FFT) vs the two live methods. The internal ids
-    // (fft / realtime / shadow) are mapped to friendly names here.
+    // the VU Meter (live, two builds) vs the Spectrometer (baked FFT). The names
+    // come from the registry (dataSourceName).
     createMethodPanelHTML(visualizer) {
         const group = visualizer?.dataSourceGroup;
         if (!group) return '';
@@ -2661,46 +2658,49 @@ class UIController {
         const current = visualizer.dataSource || 'realtime';
         const variantOf = m => members.find(v => v.dataSource === m);
 
+        const piano = group === 'Piano';
+        const things = piano ? 'keys' : 'bars';
         const cards = [
-            { m: 'fft', name: 'Best looking', tags: ['follows the actual sound'],
-              desc: 'SIDquake listens to the whole tune here in the browser and stores what it '
-                  + 'hears, so the bars follow the real sound exactly.',
-              rows: [['pro', 'The bars match the music closely'],
+            { m: 'realtime', tags: ['recommended'],
+              desc: piano
+                  ? 'The C64 works the keys out as it plays, from the notes each voice is playing.'
+                  : 'Shows the notes being played. The C64 reads each voice as the tune plays: a bar '
+                      + 'jumps up at the note\'s pitch when it starts, and falls as the note fades.',
+              rows: [['pro', 'Punchy: reacts the moment a note starts', !piano],
+                     ['pro', 'The music sounds exactly as written'],
+                     ['pro', 'Keeps every tune in a multi-tune file'],
+                     ['pro', 'Small file, and nothing to work out before exporting'],
+                     ['con', 'Leaves the C64 less spare time (it plays the tune twice over)']] },
+            { m: 'fft', tags: ['listens to the tune first'],
+              desc: 'Shows the sound itself. SIDquake listens to the whole tune here in the browser and '
+                  + 'stores how loud each part of the sound is, from bass on the left to treble on the right.',
+              rows: [['pro', 'Shows what you hear: filters, drums and overtones too'],
                      ['pro', 'Works with any tune, however it is written'],
                      ['pro', 'Leaves the C64 the most time for other things'],
                      ['con', 'Makes a bigger file'],
                      ['con', 'Only one tune per file'],
-                     ['con', 'A tune that never repeats is cut short — there is only room to store so much'],
-                     ['con', 'Has to listen to the tune first — usually under a minute']] },
-            { m: 'realtime', name: 'Live · careful', tags: ['recommended', 'works out the bars on the C64', 'smaller file'],
-              desc: 'The C64 works the bars out as it plays, from the notes the tune is playing. '
-                  + 'This version takes extra care not to disturb the music.',
-              rows: [['pro', 'The music sounds exactly as written'],
+                     ['con', 'A tune that never repeats is cut short, because there is only room to store so much'],
+                     ['con', 'Has to listen to the tune first, usually under a minute']] },
+            { m: 'shadow', tags: ['smallest file'],
+              desc: `The same ${things} by a lighter route that plays the tune only once a frame.`,
+              rows: [['pro', 'Leaves the C64 more spare time, so heavy tunes move more smoothly'],
                      ['pro', 'Keeps every tune in a multi-tune file'],
-                     ['pro', 'Smaller file'],
-                     ['pro', 'Nothing to work out first — exports straight away'],
-                     ['con', 'Leaves the C64 less spare time (it plays the tune twice over)']] },
-            { m: 'shadow', name: 'Live · light', tags: ['works out the bars on the C64', 'smallest file'],
-              desc: 'The same note-based bars by the older, lighter route.',
-              rows: [['pro', 'Leaves the C64 more spare time than the careful version'],
-                     ['pro', 'Keeps every tune in a multi-tune file'],
-                     ['pro', 'Smallest file'],
-                     ['pro', 'Nothing to work out first — exports straight away'],
+                     ['pro', 'Smallest file, and nothing to work out before exporting'],
                      ['con', 'A few tunes sound slightly different this way']] },
         ].filter(c => variantOf(c.m));
 
         const html = cards.map(c => {
             // Gate on the full build check (calls/SID caps + memory placement) so a
-            // method that can't fit this tune (e.g. Clever's save/restore) shows as
+            // method that can't fit this tune (e.g. the VU Meter's save/restore) shows as
             // unavailable here instead of erroring only at export time.
             const u = this.visualizerExportable(variantOf(c.m));
             const sel = current === c.m;
-            const rows = c.rows.map(([k, t]) => `<li class="mc-${k}">${t}</li>`).join('');
+            const rows = c.rows.filter(([, , show = true]) => show).map(([k, t]) => `<li class="mc-${k}">${t}</li>`).join('');
             const tags = c.tags.map(t => `<span class="mc-tag">${t}</span>`).join('');
             const dis = u.ok ? '' : ' disabled';
             const why = u.ok ? '' : ` <em>— ${u.reason || 'not available for this tune'}</em>`;
             return `<button type="button" class="method-card${sel ? ' selected' : ''}${dis}" data-method="${c.m}"${u.ok ? '' : ` disabled title="${u.reason || 'not available for this tune'}"`}>
-                <span class="mc-head"><span class="mc-name">${c.name}</span><span class="mc-tags">${tags}</span></span>
+                <span class="mc-head"><span class="mc-name">${variantOf(c.m).dataSourceName}</span><span class="mc-tags">${tags}</span></span>
                 <span class="mc-desc">${c.desc}${why}</span>
                 <ul class="mc-list">${rows}</ul>
             </button>`;
@@ -2770,11 +2770,11 @@ class UIController {
         const lead = res ? this._mmss(res.leadingSeconds) : '';
         const opening = res
             ? `Heads up: this tune plays its first ${lead} without opening a note the way the `
-              + 'live methods look for, so their bars will be empty over that stretch. '
+              + 'VU Meter looks for, so its bars will be empty over that stretch. '
             : '';
         const method = document.getElementById('methodVuNote');
         if (method) {
-            method.textContent = opening && `${opening}Best looking reads the sound itself and is unaffected.`;
+            method.textContent = opening && `${opening}The Spectrometer reads the sound itself and is unaffected.`;
             method.hidden = !opening;
         }
     }
@@ -4195,7 +4195,7 @@ class UIController {
         const needsTuneAnalysis = this.visualizerNeedsTuneAnalysis();
         if (multiSong && isFFT) {
             this.showExportStatus('The Spectrometer needs a single tune: tick "Only this tune" '
-                + 'on the Song tab, or pick a live method.', 'error');
+                + 'on the Song tab, or pick the VU Meter.', 'error');
             const lock = document.getElementById('singleSongLock');
             // Take the user to the thing they have to answer, and put focus on it -
             // a highlight on a tab they cannot see says nothing.

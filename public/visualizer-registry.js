@@ -174,6 +174,10 @@ const VISUALIZERS = [
         'Piano': { realtime: 'Piano', shadow: 'PianoShadow' },
         'RaistlinMirrorBarsWithLogo': { realtime: 'RaistlinMirrorBarsWithLogo', shadow: 'RaistlinMirrorBarsShadowWithLogo', fft: 'RaistlinMirrorBarsFFTWithLogo' },
     };
+    // What the UI calls each source. The piano lights keys rather than metering
+    // anything, so its two live builds are only told apart by weight.
+    const NAMES = { realtime: 'VU Meter', fft: 'Spectrometer', shadow: 'VU Meter (light)' };
+    const PIANO_NAMES = { realtime: 'Standard', shadow: 'Light' };
     const byId = Object.fromEntries(VISUALIZERS.map(v => [v.id, v]));
     for (const [group, methods] of Object.entries(GROUPS)) {
         const base = byId[methods.realtime];
@@ -182,6 +186,7 @@ const VISUALIZERS = [
             if (!v) continue;
             v.dataSourceGroup = group;
             v.dataSource = method;
+            v.dataSourceName = (group === 'Piano' ? PIANO_NAMES : NAMES)[method];
             if (method !== 'realtime') {
                 v.hidden = true;   // only the realtime base shows in the grid
                 // The variants are the same look by another route, so they carry

@@ -1504,7 +1504,7 @@ details[open].panel > summary h2::after {
 }
 
 /* -----------------------------------------------------------------------------
-   Method tab (Spectrometer vs Real-time) + Studio prev/next nav
+   Method tab (VU Meter vs Spectrometer) + Studio prev/next nav
    ----------------------------------------------------------------------------- */
 .method-cards { display: flex; flex-direction: column; gap: 12px; }
 
