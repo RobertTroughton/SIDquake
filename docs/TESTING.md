@@ -147,7 +147,9 @@ band and hides anything that goes wrong at its bottom edge.
 - `scripts/wave-colour-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--frames=300]`
   after changing how a Raistlin bar player picks its Voice Waveform colours: reads the
   four ECM colours and every bar's waveform family each frame in VICE and
-  prints the share of bar-frames shown in each C64 colour.
+  prints the share of bar-frames shown in each C64 colour, then the colours
+  of the bars at height zero in the buffer on screen, which should all be a
+  ramp's darkest colour (dark grey in the default ramps).
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`
   after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer
   (`--logo` for the WithLogo player): stops the export in VICE between

@@ -91,9 +91,18 @@ whose shorter bars reach the top sooner) and falls one a frame, so a fast run
 of short notes does not flash the family to the top of its ramp (white in the
 default ramps). The analysis (`SPECTROMETER_NEWEST_NOTE`) records that bar in
 `newestBar` by family 0-3: the bar of the voice whose gate opened last, or
-without the envelope the family's last claim. The player keeps that state in
-its data block at $A8-$B4, which the exporter leaves alone. The logo players
-also copy register 0 into `splitD021`, which their split loads into `$d021`.
+without the envelope the family's last claim ($ff until the family's first
+note, which holds it at level 0). A bar at height zero still shows its base
+char, so it is drawn in the register of the dimmest family (`zeroWaveTag`),
+which `UpdateWaveColours` holds at that family's darkest ramp colour; without
+that, a bar that fell to zero kept the colour of whatever its family played
+next. The dimmest family moves only to a strictly lower level, and the
+families it moved from stay dark for `ZERO_HOLD_FLIPS` buffer flips, until
+both buffers have redrawn their zero bars. Each register is stored once a
+frame with its final colour, since the split IRQ can arrive while the routine
+runs. The player keeps this state in its data block at $A8-$BA, which the
+exporter leaves alone. The logo players also copy register 0 into
+`splitD021`, which their split loads into `$d021`.
 Height mode uses the height table's
 colours when it has four or fewer, otherwise four equal height bands, each in
 the colour at its middle. Modes 1 and 2 are static and still use colour RAM.

@@ -11,6 +11,11 @@
  * in each C64 colour: what a viewer sees, weighted by how many bars each
  * family holds.
  *
+ * It also reports the colours of the bars at height zero, which draw only the
+ * bar's base char: read from the buffer on screen (shownBuffer) as
+ * the height and selector it was last drawn with. They should all show a
+ * ramp's darkest colour (dark grey in the default ramps).
+ *
  *   node scripts/wave-colour-check.js export.prg [--mirror] [--logo] [--define=NAME] [--frames=300]
  *
  * --mirror / --logo pick the player as in buffer-race-check.js.
@@ -58,7 +63,8 @@ const NAMES = ['black', 'white', 'red', 'cyan', 'purple', 'green', 'blue', 'yell
     });
     const dump = path.join(os.tmpdir(), 'wavecol-ram-' + port + '.bin');
     const shown = new Array(16).fill(0);
-    let barFrames = 0;
+    const zeroShown = new Array(16).fill(0);
+    let barFrames = 0, zeroFrames = 0;
     try {
         await sleep(10000);
         const mon = await Monitor.connect(port);
@@ -74,6 +80,11 @@ const NAMES = ['black', 'white', 'red', 'cyan', 'purple', 'green', 'blue', 'yell
             }
             return got.slice(0, n);
         };
+        // The logo players keep the per-buffer state in the VIC bank, which
+        // does not move with the code.
+        const vicBank = 3 - ((await bytes(0xdd00, 1))[0] & 3);
+        const isCode = (label) => syms[label] >= 0x1000 && syms[label] < 0x1000 + bin.length;
+        const atBuffer = (label) => isCode(label) ? at(label) : (syms[label] & 0x3fff) + vicBank * 0x4000;
         await mon.cmd('break ' + at(split).toString(16));
         // Past the first second, so the tune has settled.
         await mon.cmd('ignore 1 50');
@@ -82,6 +93,14 @@ const NAMES = ['black', 'white', 'red', 'cyan', 'purple', 'green', 'blue', 'yell
             const regs = await bytes(at('ecmColours'), 4);
             const waves = await bytes(at('barWaveMap'), 40);
             for (const w of waves) { shown[regs[(w >> 3) & 3] & 15]++; barFrames++; }
+            const buf = (await bytes(at('shownBuffer'), 1))[0] ? 1 : 0;
+            const heights = await bytes(atBuffer('previousHeightsScreen' + buf), 40);
+            const sels = await bytes(atBuffer('previousSelScreen' + buf), 40);
+            heights.forEach((h, i) => {
+                if (h !== 0) return;
+                zeroShown[regs[((sels[i] ^ 0xc0) >> 6) & 3] & 15]++;
+                zeroFrames++;
+            });
         }
         await mon.cmd('quit', 2000);
     } finally {
@@ -91,4 +110,7 @@ const NAMES = ['black', 'white', 'red', 'cyan', 'purple', 'green', 'blue', 'yell
     console.log(`${frames} frames, share of bar-frames per colour:`);
     shown.map((n, c) => [n, c]).filter(([n]) => n).sort((a, b) => b[0] - a[0])
         .forEach(([n, c]) => console.log(`  ${NAMES[c].padEnd(12)} ${(100 * n / barFrames).toFixed(1)}%`));
+    console.log(`${zeroFrames} bar-frames at height zero, share per colour:`);
+    zeroShown.map((n, c) => [n, c]).filter(([n]) => n).sort((a, b) => b[0] - a[0])
+        .forEach(([n, c]) => console.log(`  ${NAMES[c].padEnd(12)} ${(100 * n / zeroFrames).toFixed(1)}%`));
 })().catch((e) => { console.error(e.stack || e.message); process.exit(2); });

@@ -87,13 +87,25 @@ bakedLastKfFrames:
     .fill DATA_ADDRESS + $80 - *, $00   // Pad to data-block offset $80
 barGradientColors:                      // $80-$A7: per-bar colours (colorEffectMode 2, injected at export)
     .fill NUM_FREQUENCY_BARS, $00
-newestBar:                              // $A8-$AB: runtime, see INC/spectrometer.asm
-    .fill 4, $00
+newestBar:                              // $A8-$AB: runtime, see INC/spectrometer.asm; $ff = no note yet
+    .fill 4, $ff
 newestVoice:                            // $AC-$AF: runtime, see INC/spectrometer.asm
     .fill 4, $00
 familyLevel:                            // $B0-$B3: runtime, UpdateWaveColours
     .fill 4, $00
 waveRiseNow:                            // $B4: runtime, UpdateWaveColours
+    .byte $00
+zeroFamily:                             // $B5: runtime, UpdateWaveColours
+    .byte $00
+zeroWaveTag:                            // $B6: runtime, UpdateWaveColours
+    .byte $00
+zeroHoldMask:                           // $B7: runtime, UpdateWaveColours
+    .byte $00
+zeroHold:                               // $B8: runtime, UpdateWaveColours
+    .byte $00
+zeroSeenBuffer:                         // $B9: runtime, UpdateWaveColours
+    .byte $00
+zeroDarkMask:                           // $BA: runtime, UpdateWaveColours
     .byte $00
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
 
@@ -931,8 +943,13 @@ RenderToScreen1:
 #if !SPECTROMETER_BAKED
 	lda selByWave
 	beq !byHeight+
-	//; Voice Waveform: the selector is the bar's waveform family (tag << 3)
+	//; Voice Waveform: the selector is the bar's waveform family (tag << 3);
+	//; a bar at zero takes the dimmest family's (zeroWaveTag)
 	lda barWaveMap, y
+	cpx #$01
+	bcs !tag+
+	lda zeroWaveTag
+!tag:
 	asl
 	asl
 	asl
@@ -1285,21 +1302,27 @@ barCharMapSelC0:
 //; notes doesn't flash the family to the top of its ramp; a held loud note
 //; still gets there. Once a frame; EcmOnHandler shows the colours from the
 //; next frame. Placed last so it moves none of the tables above.
+.const ZERO_HOLD_FLIPS = 3
 .const WAVE_RISE_FRAMES = 4
 .assert "WAVE_RISE_FRAMES is a power of two", WAVE_RISE_FRAMES & (WAVE_RISE_FRAMES - 1), 0
 UpdateWaveColours:
 	lda selByWave
-	beq !done+
+	bne !wave+
+	rts
+!wave:
 	lda frameCounter
 	and #WAVE_RISE_FRAMES - 1
 	sta waveRiseNow
 	ldx #3
 !family:
+	lda #$00
 	ldy newestBar, x
+	bmi !level+
 	lda smoothedHeights, y
 	.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
 		lsr
 	}
+!level:
 	cmp familyLevel, x
 	beq !keep+
 	bcc !fall+
@@ -1310,21 +1333,83 @@ UpdateWaveColours:
 !fall:
 	dec familyLevel, x
 !keep:
+	dex
+	bpl !family-
+	//; Bars at zero are drawn in the register of the dimmest family, which
+	//; shows its ramp's darkest colour: normally a family at level 0 that is
+	//; showing it anyway. It moves only to a strictly lower level, so it
+	//; rarely changes a bar's selector and forces a redraw. After a move the
+	//; families it moved from stay dark for ZERO_HOLD_FLIPS buffer flips:
+	//; the render under way may still use the old register, then each buffer
+	//; is redrawn once in the new one.
+	ldy zeroFamily
+	ldx #3
+!dimmest:
+	lda familyLevel, x
+	cmp familyLevel, y
+	bcs !notLower+
+	txa
+	tay
+!notLower:
+	dex
+	bpl !dimmest-
+	cpy zeroFamily
+	beq !same+
+	ldx zeroFamily
+	lda zeroHoldMask
+	ora familyBit, x
+	sta zeroHoldMask
+	lda #ZERO_HOLD_FLIPS
+	sta zeroHold
+	lda currentScreenBuffer
+	sta zeroSeenBuffer
+!same:
+	sty zeroFamily
+	tya
+	asl
+	asl
+	asl
+	sta zeroWaveTag
+	lda zeroHold
+	bne !holding+
+	sta zeroHoldMask
+	beq !colours+
+!holding:
+	lda currentScreenBuffer
+	cmp zeroSeenBuffer
+	beq !colours+
+	sta zeroSeenBuffer
+	dec zeroHold
+!colours:
+	//; One store per register: the split IRQ can arrive while this runs.
+	ldx zeroFamily
+	lda zeroHoldMask
+	ora familyBit, x
+	sta zeroDarkMask
+	ldx #3
+!register:
 	txa
 	asl
 	asl
 	asl
+	tay
+	lda zeroDarkMask
+	and familyBit, x
+	bne !dark+
+	tya
 	ora familyLevel, x
 	tay
+!dark:
 	lda heightColorTable, y
 	sta ecmColours, x
 	dex
-	bpl !family-
+	bpl !register-
 	//; Register 0 is $d021, which the logo split loads from splitD021.
 	lda ecmColours + 0
 	sta splitD021
-!done:
 	rts
+familyBit:
+	.byte $01, $02, $04, $08
 
 //; =============================================================================
 #endif // !GFX_DONOR (code)
