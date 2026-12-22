@@ -8,7 +8,7 @@ exporter side is in [`EXPORT.md`](EXPORT.md).
 
 KickAss assembly source for each visualizer type:
 - Main file (e.g., `RaistlinBars.asm`)
-- Shared includes in `INC/` (lowercase filenames): common.asm, multicallirq.asm, spectrometer.asm, musicplayback.asm, keyboard.asm, stablerastersetup.asm, barstyles.asm
+- Shared includes in `INC/` (lowercase filenames): common.asm, multicallirq.asm, spectrometer.asm, barrender.asm, musicplayback.asm, keyboard.asm, stablerastersetup.asm, barstyles.asm
 - Binary data: FreqTable.bin, SoundbarSine.bin, character sets
 - Compiled by `0-build.bat` using KickAss.jar. `scripts/build-players.sh` runs
   the same player builds on Linux/macOS; `--check` builds to a temp directory and
@@ -45,7 +45,7 @@ re-entered.
 
 The four Raistlin bar players draw their bars into the hidden one of two
 screens and then flip `currentScreenBuffer`. The VIC is handed the new
-buffer (`$d018`, and the operand the ECM split or logo split loads) only while
+buffer (`$d018`, or the operand the logo split loads) only while
 the beam is between the spectrum's bottom and its top: by `BarColourHandler`
 (RaistlinBars, RaistlinMirrorBars) or `MusicFrameHandler` (the logo players)
 each frame, or by `HandOverBuffer` from the main loop straight after the flip
@@ -56,76 +56,41 @@ next one into the buffer still on screen, and the bars broke up under the
 beam. `scripts/buffer-race-check.js` stops on every redraw in VICE and fails if
 it draws into the buffer the VIC is handed.
 
-The four Raistlin bar players sweep colour RAM from a raster event,
-`BarColourSweep`, on the first line below the spectrum (`BAR_COLOUR_LINE`),
-before the frame music call at `MUSIC_SYNC_LINE`. RaistlinBarsWithLogo runs it
-from the tail of `CurtainArmIRQ`. Colour RAM is shared by the two screen
-buffers, so a colour write while the beam is in the bars tears that column. A
-bar is written only while the beam is outside the spectrum: from
-`BAR_COLOUR_LINE` round the frame to `COLOUR_STOP_LINE`, a few lines above the
-spectrum (above the logo split in the logo players). Each bar's check and
-writes run masked, so a nested IRQ can't push them onto the bars. A sweep that
-meets the beam stops and resumes at that bar next frame. If the event lands
-inside a CIA music call it retries `COLOUR_RETRY_LINES` later, and when the
-frame call is too close it leaves the sweep to the main loop
-(`colourSweepPending`). A sweep still running underneath (held up by a long
-frame call) is not nested again (`colourSweepBusy`).
-`scripts/bar-colour-timing.js` measures where the colour writes land;
-`scripts/frame-profile.js` reports the line each routine ends on.
+The four players draw with one renderer, `INC/barrender.asm` (`RenderBars`).
+Each buffer remembers the height every bar was last drawn at, and a bar is
+redrawn only from its old top to its new one: the rows above both are blank and
+the rows below both are full already. Falling and rising bars each have an
+unrolled chain, entered at the old top through a jump table and left once the
+new top is written, so the cost follows how far bars move and hardly depends on
+the spectrum's height. The neighbour smoothing runs in the same loop, a bar at
+a time, and the reflections come from precomputed char tables. Bar motion
+(`UpdateBars`, `INC/spectrometer.asm`) runs once a frame in the interrupt.
 
-All four Raistlin bar players draw the two dynamic colour modes (0 Height,
-3 Voice Waveform) in extended colour mode and never write colour RAM for them. Their bar chars
-are copied inverted into a second charset (`ECM_CHARSET_BANK`, chars 32 up), so
-a bar's pixels are 0-bits and take the background register its char code
-selects (bits 6-7: `$d021`-`$d024`); colour RAM under the spectrum holds the
-screen background, which the 1-bits show. The bar colour is part of the char
-code, so it is double-buffered with the bars. `EcmOnHandler` turns ECM on and
-loads the four colours two rows above the spectrum (`ECM_ON_LINE`);
-`BarColourHandler` turns it off below. Waveform mode gives each waveform family
-one register. `UpdateWaveColours` (once a frame, from `FrameCall`, placed at
-the end of the code so it moves no table) sets each family's register to the
-family's ramp colour at a level that follows the height of its newest note's
-bar, so the colours move with the music. The level climbs one step every
-`WAVE_RISE_FRAMES` frames (2 in the tall players, 4 in the mirror players,
-whose shorter bars reach the top sooner) and falls one a frame, so a fast run
-of short notes does not flash the family to the top of its ramp (white in the
-default ramps). The analysis (`SPECTROMETER_NEWEST_NOTE`) records that bar in
-`newestBar` by family 0-3: the bar of the voice whose gate opened last, or
-without the envelope the family's last claim ($ff until the family's first
-note, which holds it at level 0). A bar at height zero still shows its base
-char, so it is drawn in the register of the dimmest family (`zeroWaveTag`),
-which `UpdateWaveColours` holds at that family's darkest ramp colour; without
-that, a bar that fell to zero kept the colour of whatever its family played
-next. The dimmest family moves only to a strictly lower level, and the
-families it moved from stay dark for `ZERO_HOLD_FLIPS` buffer flips, until
-both buffers have redrawn their zero bars. Each register is stored once a
-frame with its final colour, since the split IRQ can arrive while the routine
-runs. The player keeps this state in its data block at $A8-$BA, which the
-exporter leaves alone. The logo players also copy register 0 into
-`splitD021`, which their split loads into `$d021`.
-Height mode uses the height table's
-colours when it has four or fewer, otherwise four equal height bands, each in
-the colour at its middle. Modes 1 and 2 are static and still use colour RAM.
-`RenderBarsTo` draws a changed bar through one of four unrolled chains, one
-per selector, each reading a copy of the char map with that selector already
-applied (`barCharMapSel*`), so a row costs one load and one store (two in
-RaistlinMirrorBars, one per half). In RaistlinMirrorBars ECM goes off in the
-first blank row under the spectrum, above the timer, whose colour RAM stays as
-it was. RaistlinMirrorBarsWithLogo keeps its ECM chars in the lower half of the
-VIC bank (+$0900; the upper half is logo, screens and font), declared to the
-exporter as `extraGraphics`. Its logo split (`SpectrometerDisplayIRQ`) turns
-ECM on with the char-mode switch and loads `$d022`-`$d024` in the blank row
-above the spectrum; `EcmOffHandler` turns it off in the blank row below, above
-the title. RaistlinBarsWithLogo does the same (chars at +$0900-$09EF), but
-its spectrum has no blank row below: the reflection's last line (234) runs
-into the title row (235, a badline). Its `EcmOffHandler` is armed two lines
-early, polls for line 234, waits `ECM_OFF_DELAY_NOPS` and makes its three
-writes between that line's last pixel and the title row's first fetch;
-`scripts/seam-latency.js --watch=ecmoff` measures where they land. The ECM
-setting skips the colour sweep at the tail of `CurtainArmIRQ`.
-`scripts/bar-screen-check.js` compares both screen buffers in VICE
-with what a full redraw would draw. The colour sweep above is not reached in
-these players.
+Each bar has its own colour, in colour RAM: `barColourTable` indexed by the
+bar's smoothed height (mode 0, Height) or by waveform family and level
+(mode 3, Voice Waveform). The colour of a bar is only written when it changes.
+Colour RAM is shared by the two screen buffers, so a write while the beam is in
+the bars tears that column, and a write before the hand-over colours the old
+heights. `RenderBars` therefore only queues the bars whose colour changed, and
+`CommitBarColours` writes them from the main loop: after the buffer they belong
+to has been handed over, a full column at a time, and only while the beam is
+outside the spectrum (from `BAR_COLOUR_LINE`, the first line below it, round
+the frame to `COLOUR_STOP_LINE`, a few lines above it or above the logo split).
+Each column's check and writes run masked, so an IRQ can't push them onto the
+bars. Columns that don't fit stay queued. The fixed colour modes (1 and 2) fill
+colour RAM at init, and `InitBarRenderer` patches the colour step out.
+
+`visualizationUpdateFlag` is cleared before the redraw, so a frame call that
+lands during it starts the next one; cleared after, a redraw that ran past a
+frame call lost that frame.
+
+`scripts/test-bar-renderer.js` and `scripts/test-bar-motion.js` (`npm test`)
+check the assembled renderer and bar motion in the 6510 emulator. In VICE,
+`scripts/bar-colour-timing.js` measures where the colour writes land,
+`scripts/wave-colour-check.js` compares each bar's colour with its height on
+screen, `scripts/bar-screen-check.js` compares both screen buffers with a full
+redraw, and `scripts/frame-profile.js` reports what each routine costs and the
+line it ends on.
 
 ## Piano
 

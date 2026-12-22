@@ -6,11 +6,11 @@
  * Boots an exported .prg, stops on RenderBars (the main loop,
  * between two renders, so both buffers are complete) a number of times, and
  * for each buffer rebuilds every bar cell from the player's own record of
- * what it drew there (previousHeightsScreen0/1, previousSelScreen0/1): row b
+ * what it drew there (previousHeightsScreen0/1): row b
  * from the bottom is empty below height 8b, a partial char to 8b+7, full
  * above; RaistlinBars' reflection reads height >> 2 (RaistlinBarsWithLogo's
  * height >> 1), RaistlinMirrorBars' lower
- * half mirrors the upper one (chars + 10); the ECM selector is applied last.
+ * half mirrors the upper one (chars + 10).
  * A renderer that skips or misdraws a cell shows up as a wrong cell.
  *
  *   node scripts/bar-screen-check.js export.prg [--mirror] [--logo] [--define=SPECTROMETER_BAKED] [--samples=20]
@@ -92,7 +92,6 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
                 const screen = bank + (ram[at('D018Values') + b] >> 4) * 0x400;
                 for (let x = 0; x < BARS; x++) {
                     const h = ram[at('previousHeightsScreen' + b) + x];
-                    const sel = ram[at('previousSelScreen' + b) + x];
                     if (h > MAX_HEIGHT) continue;   // never drawn
                     const check = (line, want, what) => {
                         const got = ram[screen + (START_LINE + line) * 40 + COLUMN + x];
@@ -103,11 +102,11 @@ const barChar = (i) => (i < 0 ? 224 : i < 8 ? 225 + i : 233);
                     };
                     for (let line = 0; line < TOP; line++) {
                         const c = barChar(h + 8 * line - MAIN_OFFSET);
-                        check(line, c ^ sel, 'row ' + line);
-                        if (mirror) check(2 * TOP - 1 - line, (c + MIRROR_CHARS) ^ sel, 'mirrored row ' + line);
+                        check(line, c, 'row ' + line);
+                        if (mirror) check(2 * TOP - 1 - line, c + MIRROR_CHARS, 'mirrored row ' + line);
                     }
                     for (let line = 0; line < BOTTOM; line++) {
-                        const want = ((barChar((h >> reflectionShift) + 8 * line - REFLECTION_OFFSET) + REFLECTION_CHARS[b]) & 0xff) ^ sel;
+                        const want = ((barChar((h >> reflectionShift) + 8 * line - REFLECTION_OFFSET) + REFLECTION_CHARS[b]) & 0xff);
                         check(TOP + BOTTOM - 1 - line, want, 'reflection ' + line);
                     }
                 }

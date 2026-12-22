@@ -2075,6 +2075,7 @@ class SIDquakePRGExporter {
         // Graphics the player builds at startup below the image (e.g. an ECM
         // charset copied from the bar chars): no bytes to place, but the VIC
         // reads them, so they need the same keep-out as the image.
+        // No shipped config has any at present.
         const extrasAt = (b) => (baseLayout.extraGraphics || []).map(x => {
             const start = b + parseInt(x.addr) - CFG_BASE;
             return { name: x.name, start, end: start + parseInt(x.len) };

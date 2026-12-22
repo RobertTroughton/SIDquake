@@ -85,8 +85,9 @@ voiceReleaseLo:             .fill 12, 0
 neighbourSmoothVals: .fill MAX_BAR_HEIGHT + 1, floor(i * 32.0 / 100.0)
 neighbourSmoothVals2: .fill MAX_BAR_HEIGHT + 1, floor(i * 12.0 / 100.0)
 //; UpdateBars' fall for a bar of height h: h/8 in 8.8 fixed point, the low
-//; byte ORed with $40 so a tail always reaches zero.
-decayFallHiTab: .fill MAX_BAR_HEIGHT + 1, i >> 3
+//; byte ORed with $40 so a tail always reaches zero. The high table runs 8
+//; entries on, where it reads as h/8 + 1.
+decayFallHiTab: .fill MAX_BAR_HEIGHT + 1 + 8, i >> 3
 decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 
 //; =============================================================================
@@ -94,7 +95,8 @@ decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 //;
 //; #define SPECTROMETER_NEWEST_NOTE also tracks each waveform family's newest
 //; note for the player's colours: the player provides newestBar (the note's
-//; bar) and newestVoice (its voice), 4 bytes each, indexed by family 0-3.
+//; bar) and newestVoice (its voice), 4 bytes each, indexed by family 0-3. No
+//; player defines it at present.
 //;
 //; Instead of jumping straight to the sustain level, each voice's bar follows
 //; a simulated SID envelope: attack ramps up at the programmed rate, decay
@@ -989,6 +991,7 @@ decayFallHi: .byte 0
 UpdateBars:
     ldx #NUM_FREQUENCY_BARS - 1
 !loop:
+    ldy barHeights, x
     lda targetBarHeights, x
     beq !decay+
 
@@ -997,42 +1000,40 @@ UpdateBars:
     bcs !rise+
 
     //; Claim below current height: ease down by ceil(gap/2) per frame,
-    //; capped at the decay rate so a weaker claim can't yank a tall bar down.
-    lda barHeights, x
+    //; capped at the decay rate (height/8 + 1) so a weaker claim can't yank a
+    //; tall bar down.
+    tya
     sec
     sbc targetBarHeights, x     //; A = gap (>= 1), carry set
     adc #$00                    //; A = gap + 1
     lsr                         //; ceil(gap/2)
-    sta !fallAmt+ + 1
-    ldy barHeights, x
-    lda decayFallHiTab, y
-    sec
-    adc #$00                    //; decay cap = height/8 + 1 (always > 0)
-    cmp !fallAmt+ + 1
-    bcs !useGapStep+            //; cap >= gap step: keep the gap step
-    sta !fallAmt+ + 1
+    cmp decayFallHiTab + 8, y   //; 8 entries on is height/8 + 1
+    bcc !useGapStep+
+    lda decayFallHiTab + 8, y
 !useGapStep:
-    lda barHeights, x
+    sta !fallAmt+ + 1
+    tya
     sec
 !fallAmt:
     sbc #$00
     sta barHeights, x
 
 !consumed:
-    lda #$00
 #if !SPECTROMETER_BAKED
     //; Live/shadow: targetBarHeights is a per-frame accumulator the analysis refills
     //; every frame, so consume (clear) it here. BAKED: TickBakedFrame writes every
     //; bar's target every frame (the interpolated column), so there is nothing to
     //; consume and clearing it would only send a bar down the decay path for no
     //; reason.
+    lda #$00
     sta targetBarHeights, x
 #endif
-    beq !next+                  //; (always; A=0)
+    dex
+    bpl !loop-
+    rts
 
 !rise:
-    //; A = target (> current height). bar += (target - bar) / 2 + 1.
-    sec
+    //; A = target (> current height), carry set. bar += (target - bar) / 2 + 1.
     sbc barHeights, x           //; diff >= 1
     lsr                         //; diff/2
     sec                         //; the +1 (carry into ADC)
@@ -1045,37 +1046,27 @@ UpdateBars:
     lda targetBarHeights, x
 !storeRise:
     sta barHeights, x
-    lda #$00
 #if !SPECTROMETER_BAKED
+    lda #$00
     sta targetBarHeights, x     //; live/shadow only - keep baked target latched, see !consumed
 #endif
-    beq !next+                  //; (always; A=0)
+    dex
+    bpl !loop-
+    rts
 
 !decay:
-    lda barHeights, x
+    tya
     ora barHeightsLo, x
     beq !next+
 
 #if !SPECTROMETER_ADSR && !SPECTROMETER_BAKED
-    //; Proportional cap: fall = height/8 in 8.8 fixed point (hi>>3, hi<<5),
-    //; ORA #$40 guarantees a minimum fall so tails do reach zero.
-    lda barHeights, x
-    lsr
-    lsr
-    lsr
+    //; fall = min(voice release rate, proportional cap), the cap being height/8
+    //; from the decayFall tables. (In ADSR mode the envelope drives release
+    //; explicitly, so the cap alone handles the few genuinely abandoned bars.)
+    lda decayFallHiTab, y
     sta decayFallHi
-    lda barHeights, x
-    asl
-    asl
-    asl
-    asl
-    asl
-    ora #$40
+    lda decayFallLoTab, y
     sta decayFallLo
-
-    //; fall = min(voice release rate, proportional cap). (In ADSR mode the
-    //; envelope drives release explicitly, so the cap alone handles the few
-    //; genuinely abandoned bars.)
     ldy barVoiceMap, x
     lda voiceReleaseHi, y
     cmp decayFallHi
@@ -1100,7 +1091,6 @@ UpdateBars:
 #else
     //; Proportional cap alone: fall = height/8 in 8.8 fixed point, from the
     //; decayFall tables.
-    ldy barHeights, x
     sec
     lda barHeightsLo, x
     sbc decayFallLoTab, y
@@ -1125,6 +1115,8 @@ UpdateBars:
 //; SMOOTHING ALGORITHM
 //; =============================================================================
 
+//; No player calls this at present: INC/barrender.asm smooths each bar as it
+//; draws it.
 ApplySmoothing:
 
     ldx #NUM_FREQUENCY_BARS - 1

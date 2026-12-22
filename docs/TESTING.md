@@ -40,8 +40,16 @@ The rest:
 - `scripts/test-logo-fit.js`: the logo placement maths.
 - `scripts/test-c64-render.js`, `scripts/test-image-memory.js`: the C64 preview
   matches the export, and converted pictures keep their real memory footprint.
-- `scripts/test-gfx-reserve.js`: graphics a bar player builds at startup (the
-  ECM charset copy) are kept clear of the tune, code and baked data in an export.
+- `scripts/test-gfx-reserve.js`: graphics a player builds at startup
+  (`extraGraphics`; a made-up block, since no shipped config has one) are kept
+  clear of the tune, code and baked data in an export.
+- `scripts/test-bar-renderer.js`: the Raistlin players' renderer
+  (`INC/barrender.asm`), assembled and run in the 6510 emulator on random bar
+  heights: both screens match a full redraw, colour RAM matches the colour
+  table, and no colour is written while the beam is in the spectrum
+  (`--cycles` prints the cost).
+- `scripts/test-bar-motion.js`: `UpdateBars` in the same players, every height
+  against every target (`--cycles` prints the cost).
 - `scripts/test-resid-engine.js`: the reSID engine the fast song-length scan
   renders with: pitch, play clock, stack, play-address-0 and subtune handling.
 - `scripts/test-worklet.js`: the AudioWorklet asks again when a request comes
@@ -113,8 +121,7 @@ by two scripts that export a real `.prg` and run it in VICE
 - `scripts/seam-latency.js` breaks on the split handler's `$d011` write to
   report how many cycles of margin the switch has left (`--watch=curtain` reads
   sprite 0's Y there instead, i.e. whether the curtain that hides the switch was
-  up at all; `--watch=ecmoff` reports where RaistlinBarsWithLogo's ECM-off
-  writes land between the spectrum's last line and the title row).
+  up at all).
 
 Both take `--method` (which bar data to export with) and share
 `scripts/lib/seam-lib.js`. Run them after touching a logo player's split, with
@@ -144,17 +151,17 @@ band and hides anything that goes wrong at its bottom edge.
   after changing when a Raistlin bar player draws or swaps its screen buffers:
   stops on every redraw in VICE and fails if it draws into the buffer the VIC
   is handed. Use a heavy tune (about one redraw a frame or fewer).
-- `scripts/wave-colour-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--frames=300]`
-  after changing how a Raistlin bar player picks its Voice Waveform colours: reads the
-  four ECM colours and every bar's waveform family each frame in VICE and
-  prints the share of bar-frames shown in each C64 colour, then the colours
-  of the bars at height zero in the buffer on screen, which should all be a
-  ramp's darkest colour (dark grey in the default ramps).
+- `scripts/wave-colour-check.js <export.prg> [--mirror] [--logo] [--height] [--define=NAME] [--frames=300]`
+  after changing how or when a Raistlin bar player colours its bars: compares
+  each bar's colour RAM with the colour of the height it is shown at, once a
+  frame in VICE, and fails above 1% (`--limit`) of bar-frames in another
+  height's colour. Also prints the share of bar-frames shown in each C64
+  colour. `--height` for a Height colour export.
 - `scripts/bar-screen-check.js <export.prg> [--mirror] [--logo] [--define=NAME] [--samples=20]`
   after changing RaistlinBars' or (`--mirror`) RaistlinMirrorBars' renderer
   (`--logo` for the WithLogo player): stops the export in VICE between
   renders and checks every bar cell of both screen buffers against the height
-  and ECM selector the player recorded for it. Exits non-zero on a wrong cell.
+  the player recorded for it. Exits non-zero on a wrong cell.
 - `scripts/piano-write-timing.js <export.prg>` after changing when the Piano
   player writes its keyboard: runs the export in VICE with watchpoints on the
   keyboard's colour and screen RAM and reports the raster line of each write;

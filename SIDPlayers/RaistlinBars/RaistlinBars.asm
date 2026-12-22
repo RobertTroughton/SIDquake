@@ -85,26 +85,6 @@ bakedLastKfFrames:
     .fill DATA_ADDRESS + $80 - *, $00   // Pad to data-block offset $80
 barGradientColors:                      // $80-$A7: per-bar colours (colorEffectMode 2, injected at export)
     .fill NUM_FREQUENCY_BARS, $00
-newestBar:                              // $A8-$AB: runtime, see INC/spectrometer.asm; $ff = no note yet
-    .fill 4, $ff
-newestVoice:                            // $AC-$AF: runtime, see INC/spectrometer.asm
-    .fill 4, $00
-familyLevel:                            // $B0-$B3: runtime, UpdateWaveColours
-    .fill 4, $00
-waveRiseNow:                            // $B4: runtime, UpdateWaveColours
-    .byte $00
-zeroFamily:                             // $B5: runtime, UpdateWaveColours
-    .byte $00
-zeroWaveTag:                            // $B6: runtime, UpdateWaveColours
-    .byte $00
-zeroHoldMask:                           // $B7: runtime, UpdateWaveColours
-    .byte $00
-zeroHold:                               // $B8: runtime, UpdateWaveColours
-    .byte $00
-zeroSeenBuffer:                         // $B9: runtime, UpdateWaveColours
-    .byte $00
-zeroDarkMask:                           // $BA: runtime, UpdateWaveColours
-    .byte $00
     .fill DATA_ADDRESS + $100 - *, $00  // Fill rest of reserved space
 
 * = CODE_ADDRESS "Main Code"
@@ -168,26 +148,7 @@ zeroDarkMask:                           // $BA: runtime, UpdateWaveColours
 .const D018_VALUE_0						= (SCREEN0_BANK * 16) + (CHARSET_BANK * 2)
 .const D018_VALUE_1						= (SCREEN1_BANK * 16) + (CHARSET_BANK * 2)
 
-//; ECM spectrum (colour modes 0 Height and 3 Voice Waveform). In extended
-//; colour mode a char's 0-bits take the background register ($d021-$d024)
-//; that its code's top two bits pick, and its 1-bits the colour RAM, so each
-//; bar's colour lives in its screen codes: double-buffered with them, and the
-//; colour RAM is written once. The bars use inverted copies of the bar chars
-//; (224-253) at the same low six bits (32-61) of their own charset; colour RAM
-//; is the screen background throughout. ECM goes on in the blank rows above
-//; the spectrum (ECM_ON_LINE) and off in those below it (BAR_COLOUR_LINE).
-.const ECM_CHARSET_BANK					= 5 //; +$2800-$2FFF; only chars 32-61 ($2900-$29EF)
-.const ECM_CHARSET_ADDRESS				= VIC_BANK_ADDRESS + (ECM_CHARSET_BANK * $800)
-.const D018_ECM_0						= (SCREEN0_BANK * 16) + (ECM_CHARSET_BANK * 2)
-.const D018_ECM_1						= (SCREEN1_BANK * 16) + (ECM_CHARSET_BANK * 2)
-.const ECM_ON_LINE						= 50 + (SPECTRUM_START_LINE - 2) * 8 + 1
-.const ECM_FIRST_ROW					= SPECTRUM_START_LINE - 2
-.const ECM_LAST_ROW						= ARTIST_NAME_LINE - 1
-
 .const MAX_BAR_HEIGHT					= TOP_SPECTRUM_HEIGHT * 8 - 1
-.const WATER_REFLECTION_HEIGHT			= BOTTOM_SPECTRUM_HEIGHT * 8
-.const MAIN_BAR_OFFSET					= MAX_BAR_HEIGHT - 7
-.const REFLECTION_OFFSET				= WATER_REFLECTION_HEIGHT - 7
 
 //; Color table size - matches MAX_BAR_HEIGHT + padding for safety
 .const COLOR_TABLE_SIZE					= MAX_BAR_HEIGHT + 9
@@ -254,26 +215,24 @@ zeroDarkMask:                           // $BA: runtime, UpdateWaveColours
 //; series cost more analysis time than it showed).
 #define SPECTROMETER_VOLUME
 #endif
-#define SPECTROMETER_NEWEST_NOTE
 
 //; Raster line for music call 0; the remaining calls are CIA-timer driven
 //; (see INC/multicallirq.asm).
 .const MUSIC_SYNC_LINE = 250
-//; Raster line for the colour RAM sweep: the first line below the spectrum,
-//; before the frame music call (which may nest into the sweep).
+//; The first line below the spectrum: from here round the frame to
+//; COLOUR_STOP_LINE its colour RAM may be written. Also where BarColourHandler hands
+//; the buffer over.
 .const BAR_COLOUR_LINE = 50 + (SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT) * 8 + 1
-//; HandOverBuffer's window: below the spectrum and above the ECM split, with
-//; a few lines' margin for BarColourHandler or the split coming late.
-.const HANDOVER_FROM = BAR_COLOUR_LINE + 4
-.const HANDOVER_TO = ECM_ON_LINE - 4
-.assert "hand-over window", HANDOVER_FROM < 256 && HANDOVER_TO > 55, true
-.assert "colour sweep before the music call", BAR_COLOUR_LINE < MUSIC_SYNC_LINE, true
+.assert "hand-over before the music call", BAR_COLOUR_LINE < MUSIC_SYNC_LINE, true
 //; Lines a bar's colour may be written on: from BAR_COLOUR_LINE (the first line
 //; below the spectrum) round the frame to COLOUR_STOP_LINE, a few lines above
 //; its top (one bar's writes take a line or two, more across a badline).
 .const COLOUR_STOP_LINE = 50 + SPECTRUM_START_LINE * 8 - 4
-//; How far on BarColourSweep tries again when it lands inside a CIA music call.
-.const COLOUR_RETRY_LINES = 8
+//; HandOverBuffer's window: below the spectrum and above its first row, with
+//; a few lines' margin for BarColourHandler or the beam being close.
+.const HANDOVER_FROM = BAR_COLOUR_LINE + 4
+.const HANDOVER_TO = COLOUR_STOP_LINE - 4
+.assert "hand-over window", HANDOVER_FROM < 256 && HANDOVER_TO > 55, true
 
 .import source "../INC/common.asm"
 .import source "../INC/keyboard.asm"
@@ -367,28 +326,14 @@ DrawSongLength:
 //; DATA
 //; =============================================================================
 
-//; Unaligned on purpose (indexed absolute addressing needs no alignment)
-previousHeightsScreen0:     .fill NUM_FREQUENCY_BARS, 255
-
-previousHeightsScreen1:     .fill NUM_FREQUENCY_BARS, 255
-
-previousColors:             .fill NUM_FREQUENCY_BARS, 255
-
-//; ECM selector state (see ECM_CHARSET_BANK). The selectors are kept as
-//; barSelEor values: selector ^ $c0.
-previousSelScreen0:         .fill NUM_FREQUENCY_BARS, 255
-previousSelScreen1:         .fill NUM_FREQUENCY_BARS, 255
-//; The selector of the bar RenderBarsTo is drawing.
-barSelEor:                  .byte $00
-useECM:                     .byte $00
-selByWave:                  .byte $00
-ecmCount:                   .byte $00
-ecmColours:                 .fill 4, $00
-heightSel:                  .fill MAX_BAR_HEIGHT + 1, $00
-//; barSelEor for background registers 0-3
-selEorOf:                   .byte $c0, $80, $40, $00
-//; Height bands for palettes with more than four colours
-heightBand:                 .fill MAX_BAR_HEIGHT + 1, floor(i * 4 / (MAX_BAR_HEIGHT + 1))
+//; Bar renderer state (INC/barrender.asm), filled by InitBarRenderer. Unaligned
+//; on purpose (indexed absolute addressing needs no alignment).
+previousHeightsScreen0:     .fill NUM_FREQUENCY_BARS, 0
+previousHeightsScreen1:     .fill NUM_FREQUENCY_BARS, 0
+//; Each bar's colour as last worked out, and the bars whose colour RAM is due it
+barColour:                  .fill NUM_FREQUENCY_BARS, 0
+colourQueue:                .fill NUM_FREQUENCY_BARS, 0
+colourQueued:               .fill NUM_FREQUENCY_BARS, 0
 
 //; =============================================================================
 //; INITIALIZATION
@@ -415,6 +360,7 @@ Initialize:
 	//; Bar style character data is injected at build time by the web app
 	jsr ClearScreens
 	jsr InitializeColors
+	jsr InitBarRenderer
 	jsr DisplaySongInfo
 #if TIMER_MOVABLE
 	//; Timer centred alone, or shifted left to make room for "/MM:SS" when a length
@@ -501,25 +447,25 @@ MainLoop:
 	sta $d020
 !noFF:
 
-	//; A colour sweep the raster event had to leave (see BarColourSweep): run
-	//; it from here once the beam is outside the spectrum.
-	lda colourSweepPending
-	beq !noSweep+
-	lda $d012
-	cmp #BAR_COLOUR_LINE - 1
-	bcs !sweepNow+
-	cmp #COLOUR_STOP_LINE
-	bcs !noSweep+
-!sweepNow:
-	lda #$00
-	sta colourSweepPending
-	jsr UpdateBarColors
-!noSweep:
+	//; Colours of the bars on screen, once its buffer has been handed over
+	//; (see CommitBarColours).
+	lda shownBuffer
+	cmp currentScreenBuffer
+	bne !notShown+
+	lda colourQueueLength
+	beq !notShown+
+	jsr CommitBarColours
+!notShown:
 
 	lda visualizationUpdateFlag
-	beq MainLoop
+	bne !redraw+
+	jmp MainLoop
+!redraw:
+	//; Cleared before the redraw, so a frame call that lands during it starts
+	//; the next one.
+	lda #$00
+	sta visualizationUpdateFlag
 
-	jsr ApplySmoothing
 	//; Draw only once the VIC has been handed the buffer drawn last: until
 	//; then, the one RenderBars would draw into is still on screen.
 !handOver:
@@ -529,6 +475,10 @@ MainLoop:
 	jsr HandOverBuffer
 	jmp !handOver-
 !ready:
+	lda colourQueueLength
+	beq !committed+
+	jsr CommitBarColours
+!committed:
 	jsr RenderBars
 
 	lda currentScreenBuffer
@@ -537,9 +487,6 @@ MainLoop:
 	//; Usually the beam is below the spectrum by now: hand the buffer over
 	//; at once rather than at the next handler.
 	jsr HandOverBuffer
-
-	lda #$00
-	sta visualizationUpdateFlag
 
 	jmp MainLoop
 
@@ -580,104 +527,20 @@ InitializeVIC:
 //; INTERRUPT HANDLERS (see INC/multicallirq.asm for the shared scheduler)
 //; =============================================================================
 
-//; Below the spectrum: swap the double-buffered screen (urgent VIC write),
-//; then rewrite the colour RAM of every bar whose colour changed. Colour RAM is
-//; shared between the two screen buffers, so it can't be double-buffered away;
-//; doing it here, before the frame music call, keeps the writes out of the
-//; spectrum area however long the music and analysis take. Interrupts are on
-//; again for the sweep, so the music call is never held up by it.
+//; Below the spectrum: hand the VIC the buffer drawn last.
 BarColourHandler:
-	//; ECM off first ($d021 while blank cells show the colour RAM), then the
-	//; screen swap; outside the ECM modes these writes change nothing.
 	ldy currentScreenBuffer
 	sty shownBuffer
-	lda backgroundColor
-	sta $d021
 	lda D018Values, y
 	sta $d018
-	lda #$1b
-	sta $d011
-	//; The ECM split shows the buffer just swapped in.
-	lda D018EcmValues, y
-	sta EcmD018 + 1
-
-	//; Every dynamic colour mode draws in ECM now, so no colour RAM needs
-	//; sweeping: BarColourSweep, UpdateBarColors and the main loop's fallback
-	//; are no longer reached.
-	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
-	jmp ExitIRQ
-
-//; The colour sweep. If this raster event has interrupted a CIA music call,
-//; sweeping now would hold that call open, and the frame call could then nest
-//; into a play that hasn't finished; so retry a few lines on, and leave this
-//; frame's sweep to the main loop once that would run into the frame call.
-BarColourSweep:
-	//; A sweep still running underneath (held up by a long frame call) carries
-	//; on when it's resumed; nesting another would grow the stack every frame.
-	lda colourSweepBusy
-	bne !leave+
-	lda TimerCallActive
-	beq !sweep+
-	lda $d012
-	cmp #BAR_COLOUR_LINE - 1
-	bcc !giveUp+
-	adc #COLOUR_RETRY_LINES - 1
-	cmp #MUSIC_SYNC_LINE - COLOUR_RETRY_LINES
-	bcs !giveUp+
-	sta $d012
-	lda #<BarColourSweep
-	sta RasterEventVector + 1
-	lda #>BarColourSweep
-	sta RasterEventVector + 2
-	jmp ExitIRQ
-!giveUp:
-	lda #$01
-	sta colourSweepPending
-	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
-	jmp ExitIRQ
-!sweep:
-	inc colourSweepBusy
-	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
-	cli
-	jsr UpdateBarColors
-	//; Unmasked to the RTI, so a split due now isn't held up.
-	dec colourSweepBusy
-	jmp ExitIRQ
-!leave:
 	SetNextRasterEvent(MUSIC_SYNC_LINE, MusicFrameHandler)
 	jmp ExitIRQ
 
 //; Music call 0, raster-driven once per frame: hand over to the shared
 //; scheduler.
 MusicFrameHandler:
-	lda useECM
-	bne !ecm+
 	SetNextRasterEvent(BAR_COLOUR_LINE, BarColourHandler)
 	jmp MusicFrameCall
-!ecm:
-	SetNextRasterEvent(ECM_ON_LINE, EcmOnHandler)
-	jmp MusicFrameCall
-
-//; Urgent split in the blank rows above the spectrum: ECM on, with the bar
-//; charset and the four bar colours. Blank cells show the colour RAM (the
-//; background) in either mode, so the writes may land anywhere in these rows;
-//; $d021 goes last, once nothing on screen shows it.
-EcmOnHandler:
-	lda #$5b
-	sta $d011
-EcmD018:
-	lda #D018_ECM_0
-	sta $d018
-	lda ecmColours + 0
-	sta $d021
-	lda ecmColours + 1
-	sta $d022
-	lda ecmColours + 2
-	sta $d023
-	lda ecmColours + 3
-	sta $d024
-	SetNextRasterEvent(BAR_COLOUR_LINE, BarColourHandler)
-	jmp ExitIRQ
 
 //; The analysis play must stay inside the CIA-masked music section: it runs a
 //; throwaway SIDPlay under Backup/RestoreSIDMemory, and a nested real call in
@@ -699,9 +562,7 @@ MusicCall_Other:
 	jmp JustPlayMusic
 
 FrameCall:
-	//; (Colour RAM is swept by BarColourHandler, below the spectrum.)
 	inc visualizationUpdateFlag
-	jsr UpdateWaveColours
 
 	inc frameCounter
 	bne !skip+
@@ -729,78 +590,6 @@ FrameCall:
 #endif
 	jmp UpdateTimer
 
-UpdateBarColors:
-#if SPECTROMETER_BAKED
-	//; Baked builds have no per-voice waveform data; only mode 0 is dynamic
-	lda colorEffectMode
-	beq !dynamic+
-	rts
-#else
-	//; Modes 0 (Height) and 3 (Voice Waveform) drive colour RAM dynamically
-	lda colorEffectMode
-	beq !dynamic+
-	cmp #3
-	beq !dynamic+
-	rts
-#endif
-!dynamic:
-
-	//; One pass over the bars, starting where the last sweep stopped. A bar is
-	//; only written while the beam is outside the spectrum (see BAR_COLOUR_LINE
-	//; and COLOUR_STOP_LINE); a sweep that meets the beam stops there and
-	//; leaves that bar, and the rest, to the next frame (previousColors is only
-	//; updated for a bar actually written), so a column never changes colour
-	//; partway down. Lines 256-311 read back as 0-55 in $d012, above the bars.
-	ldy colourScanPos
-!colorLoop:
-	ldx smoothedHeights, y
-#if !SPECTROMETER_BAKED
-	lda colorEffectMode
-	beq !lookup+
-	//; Waveform mode: colour = table[family*8 + quantized height]
-	txa
-	.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
-		lsr
-	}
-	ora barWaveMap, y
-	tax
-!lookup:
-#endif
-	lda heightToColor, x
-	cmp previousColors, y
-	beq !nextBar+
-
-	//; Masked from the check to the last store, so a nested IRQ can't push
-	//; the writes past the check onto the spectrum lines.
-	sei
-	ldx $d012
-	cpx #BAR_COLOUR_LINE - 1
-	bcs !write+
-	cpx #COLOUR_STOP_LINE
-	bcs !late+
-!write:
-	sta previousColors, y
-	//; One constant colour for the whole column.
-	.for (var line = 0; line < TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT; line++) {
-		sta $d800 + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
-	}
-	cli
-!nextBar:
-	dey
-	bpl !noWrap+
-	ldy #NUM_FREQUENCY_BARS - 1
-!noWrap:
-	cpy colourScanPos
-	bne !colorLoop-
-	rts
-!late:
-	cli
-	sty colourScanPos
-	rts
-
-colourScanPos: .byte 0
-colourSweepPending: .byte 0
-colourSweepBusy: .byte 0
 
 //; =============================================================================
 //; RENDERING
@@ -808,131 +597,36 @@ colourSweepBusy: .byte 0
 
 //; Hands the buffer drawn last to the VIC when the beam is between the
 //; spectrum's bottom and its top, as BarColourHandler does each frame, so the next
-//; draw need not wait for it. Lines 256-311 read as 0-55, above HANDOVER_TO.
+//; draw need not wait for it. Above the spectrum it also needs time for the
+//; queued colours to follow, at two lines a bar: late ones would show on the
+//; old bars' heights for a frame.
 HandOverBuffer:
 	sei
+	bit $d011
+	bmi !now+
 	lda $d012
-	cmp #HANDOVER_TO
-	bcc !now+
 	cmp #HANDOVER_FROM
-	bcc !later+
+	bcs !now+
+	lda colourQueueLength
+	asl
+	adc $d012
+	bcs !later+
+	cmp #HANDOVER_TO
+	bcs !later+
 !now:
 	ldy currentScreenBuffer
 	sty shownBuffer
 	lda D018Values, y
 	sta $d018
-	lda D018EcmValues, y
-	sta EcmD018 + 1
 !later:
 	cli
 	rts
 
-RenderBars:
-	//; Colour RAM updates live in UpdateBarColors (called from
-	//; BarColourHandler, below the spectrum); here we only draw chars into
-	//; the off-screen buffer.
-	lda currentScreenBuffer
-	beq !renderScreen1+
-
-	jmp RenderToScreen0
-
-!renderScreen1:
-	jmp RenderToScreen1
-
-RenderToScreen0:
-	RenderBarsTo(SCREEN0_ADDRESS, previousHeightsScreen0, previousSelScreen0, 10)
-
-RenderToScreen1:
-	RenderBarsTo(SCREEN1_ADDRESS, previousHeightsScreen1, previousSelScreen1, 20)
-
-//; One screen buffer's bars: each bar whose height or selector changed since
-//; this buffer last had it drawn. The selector (selEorOf: $c0, $80, $40, $00
-//; for background register 0-3; $00 outside the ECM modes) picks one of four
-//; unrolled chains, each reading a copy of the char map with that selector
-//; already applied (barCharMapSel*), so a row is one load and one store.
-.macro RenderBarsTo(screen, previousHeights, previousSel, reflectionChars) {
-	ldy #NUM_FREQUENCY_BARS
-!loop:
-	dey
-	bpl !continue+
-
-	rts
-!continue:
-
-	ldx smoothedHeights, y
-#if !SPECTROMETER_BAKED
-	lda selByWave
-	beq !byHeight+
-	//; Voice Waveform: the selector is the bar's waveform family (tag << 3);
-	//; a bar at zero takes the dimmest family's (zeroWaveTag)
-	lda barWaveMap, y
-	cpx #$01
-	bcs !tag+
-	lda zeroWaveTag
-!tag:
-	asl
-	asl
-	asl
-	eor #$c0
-	jmp !gotSel+
-!byHeight:
-#endif
-	//; Height (or no ECM): the selector follows the height
-	lda heightSel, x
-!gotSel:
-	sta barSelEor
-	cmp previousSel, y
-	bne !draw+
-	txa
-	cmp previousHeights, y
-	beq !loop-
-!draw:
-	txa
-	sta previousHeights, y
-	lda barSelEor
-	sta previousSel, y
-	asl
-	bcs !reg01+
-	asl
-	bcs !reg2+
-	jmp !reg3+
-!reg01:
-	asl
-	bcs !reg0+
-	jmp !reg1+
-!reg2:
-	BarChain(screen, barCharMapSel40, reflectionChars)
-	jmp !loop-
-!reg0:
-	BarChain(screen, barCharMapSelC0, reflectionChars)
-	jmp !loop-
-!reg1:
-	BarChain(screen, barCharMapSel80, reflectionChars)
-	jmp !loop-
-!reg3:
-	BarChain(screen, barCharMapSel00, reflectionChars)
-	jmp !loop-
-}
-
-//; One bar, all rows, from a char map with the selector applied. Adding
-//; reflectionChars after the selector is the same as before it: the bar chars'
-//; low five bits never carry into bits 6-7.
-.macro BarChain(screen, charMap, reflectionChars) {
-	.for (var line = 0; line < TOP_SPECTRUM_HEIGHT; line++) {
-		lda charMap - MAIN_BAR_OFFSET + (line * 8), x
-		sta screen + ((SPECTRUM_START_LINE + line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
-	}
-	txa
-	lsr
-	lsr
-	tax
-	clc
-	.for (var line = 0; line < BOTTOM_SPECTRUM_HEIGHT; line++) {
-		lda charMap - REFLECTION_OFFSET + (line * 8), x
-		adc #reflectionChars
-		sta screen + ((SPECTRUM_START_LINE + TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1 - line) * 40) + ((40 - NUM_FREQUENCY_BARS) / 2), y
-	}
-}
+.const BAR_ROWS = TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT
+//; The water is a quarter of the bar height.
+.const REFLECTION_SHIFT = 2
+.label barColourTable = heightToColor
+.import source "../INC/barrender.asm"
 
 //; =============================================================================
 //; SPRITE ANIMATION
@@ -1037,17 +731,18 @@ DisplaySongInfo:
 
 //; InitializeColors - Set up color RAM for static color effect modes
 InitializeColors:
-	//; Modes 0 (Height) and 3 (Voice Waveform) = dynamic, drawn in ECM
+	//; Modes 0 (Height) and 3 (Voice Waveform) are coloured as the bars are
+	//; drawn (INC/barrender.asm); 1 and 2 are filled in here.
 	lda colorEffectMode
-	beq !ecm+
+	beq !dynamic+
 	cmp #3
-	beq !ecm+
+	beq !dynamic+
 
 	cmp #2
 	bne !rowModes+
 	jmp !columnMode+
-!ecm:
-	jmp InitializeECM
+!dynamic:
+	rts
 
 !rowModes:
 	//; Mode 1 (Fixed Gradient) - per-row colours
@@ -1079,89 +774,6 @@ InitializeColors:
 	}
 	dex
 	bpl !colLoop-
-	rts
-
-//; ECM setup for the dynamic colour modes (see ECM_CHARSET_BANK).
-InitializeECM:
-	lda #$01
-	sta useECM
-
-	//; Inverted bar chars: the bar pixels become 0-bits, which show the
-	//; background register the code picks.
-	ldx #$00
-!copy:
-	lda CHARSET_ADDRESS + (224 * 8), x
-	eor #$ff
-	sta ECM_CHARSET_ADDRESS + (32 * 8), x
-	inx
-	cpx #BAR_STYLE_SIZE_WATER
-	bne !copy-
-
-	//; Colour RAM from the blank rows above the spectrum to those below it:
-	//; the screen background, which the 1-bits show.
-	lda backgroundColor
-	ldx #39
-!fill:
-	.for (var row = ECM_FIRST_ROW; row <= ECM_LAST_ROW; row++) {
-		sta $d800 + (row * 40), x
-	}
-	dex
-	bpl !fill-
-
-#if !SPECTROMETER_BAKED
-	lda colorEffectMode
-	cmp #3
-	bne !byHeight+
-	//; Voice Waveform: one register per waveform family, in the colour of the
-	//; family's middle level (the top level of every default ramp is white).
-	inc selByWave
-	.for (var f = 0; f < 4; f++) {
-		lda heightToColor + (f * 8) + (((MAX_BAR_HEIGHT >> WAVE_LEVEL_SHIFT) + 1) / 2)
-		sta ecmColours + f
-	}
-	rts
-!byHeight:
-#endif
-	//; Height: the height table's colours in order of first appearance, one
-	//; register each, when there are no more than four.
-	ldy #$00
-!height:
-	lda heightToColor, y
-	ldx #$00
-!find:
-	cpx ecmCount
-	beq !new+
-	cmp ecmColours, x
-	beq !found+
-	inx
-	bne !find-
-!new:
-	cpx #4
-	beq !bands+
-	sta ecmColours, x
-	inc ecmCount
-!found:
-	lda selEorOf, x
-	sta heightSel, y
-	iny
-	cpy #MAX_BAR_HEIGHT + 1
-	bne !height-
-	rts
-
-	//; More than four: four equal height bands, each in the colour at its
-	//; middle.
-!bands:
-	.for (var b = 0; b < 4; b++) {
-		lda heightToColor + floor((2 * b + 1) * (MAX_BAR_HEIGHT + 1) / 8)
-		sta ecmColours + b
-	}
-	ldy #MAX_BAR_HEIGHT
-!band:
-	ldx heightBand, y
-	lda selEorOf, x
-	sta heightSel, y
-	dey
-	bpl !band-
 	rts
 
 SetupMusic:
@@ -1227,154 +839,12 @@ shownBuffer:				.byte $00
 spriteAnimationIndex:		.byte $00
 
 D018Values:					.byte D018_VALUE_0, D018_VALUE_1
-D018EcmValues:				.byte D018_ECM_0, D018_ECM_1
-
-//; =============================================================================
-//; DATA SECTION - Display Mapping
-//; =============================================================================
-
-	.fill MAX_BAR_HEIGHT, 224
-barCharacterMap:
-	.fill 8, 225 + i
-	.fill MAX_BAR_HEIGHT, 233
-
-//; barCharacterMap with each ECM selector applied (RenderBarsTo); Sel00 is the
-//; plain map, used outside the ECM modes.
-	.fill MAX_BAR_HEIGHT, 224 ^ $00
-barCharMapSel00:
-	.fill 8, (225 + i) ^ $00
-	.fill MAX_BAR_HEIGHT, 233 ^ $00
-	.fill MAX_BAR_HEIGHT, 224 ^ $40
-barCharMapSel40:
-	.fill 8, (225 + i) ^ $40
-	.fill MAX_BAR_HEIGHT, 233 ^ $40
-	.fill MAX_BAR_HEIGHT, 224 ^ $80
-barCharMapSel80:
-	.fill 8, (225 + i) ^ $80
-	.fill MAX_BAR_HEIGHT, 233 ^ $80
-	.fill MAX_BAR_HEIGHT, 224 ^ $c0
-barCharMapSelC0:
-	.fill 8, (225 + i) ^ $c0
-	.fill MAX_BAR_HEIGHT, 233 ^ $c0
 
 //; =============================================================================
 //; DATA SECTION - Animation Data
 //; =============================================================================
 
 spriteSineTable:			.fill 128, 11.5 + 11.5*sin(toRadians(i*360/128))
-
-//; Voice Waveform in ECM: each family's register takes the family's ramp
-//; colour at a level that follows the height of its newest note's bar
-//; (newestBar), so the colours move with the music. The level rises one step
-//; every WAVE_RISE_FRAMES frames and falls one a frame, so a fast run of short
-//; notes doesn't flash the family to the top of its ramp; a held loud note
-//; still gets there. Once a frame; EcmOnHandler shows the colours from the
-//; next frame. Placed last so it moves none of the tables above.
-.const ZERO_HOLD_FLIPS = 3
-.const WAVE_RISE_FRAMES = 2
-.assert "WAVE_RISE_FRAMES is a power of two", WAVE_RISE_FRAMES & (WAVE_RISE_FRAMES - 1), 0
-UpdateWaveColours:
-	lda selByWave
-	bne !wave+
-	rts
-!wave:
-	lda frameCounter
-	and #WAVE_RISE_FRAMES - 1
-	sta waveRiseNow
-	ldx #3
-!family:
-	lda #$00
-	ldy newestBar, x
-	bmi !level+
-	lda smoothedHeights, y
-	.for (var i = 0; i < WAVE_LEVEL_SHIFT; i++) {
-		lsr
-	}
-!level:
-	cmp familyLevel, x
-	beq !keep+
-	bcc !fall+
-	lda waveRiseNow
-	bne !keep+
-	inc familyLevel, x
-	bne !keep+
-!fall:
-	dec familyLevel, x
-!keep:
-	dex
-	bpl !family-
-	//; Bars at zero are drawn in the register of the dimmest family, which
-	//; shows its ramp's darkest colour: normally a family at level 0 that is
-	//; showing it anyway. It moves only to a strictly lower level, so it
-	//; rarely changes a bar's selector and forces a redraw. After a move the
-	//; families it moved from stay dark for ZERO_HOLD_FLIPS buffer flips:
-	//; the render under way may still use the old register, then each buffer
-	//; is redrawn once in the new one.
-	ldy zeroFamily
-	ldx #3
-!dimmest:
-	lda familyLevel, x
-	cmp familyLevel, y
-	bcs !notLower+
-	txa
-	tay
-!notLower:
-	dex
-	bpl !dimmest-
-	cpy zeroFamily
-	beq !same+
-	ldx zeroFamily
-	lda zeroHoldMask
-	ora familyBit, x
-	sta zeroHoldMask
-	lda #ZERO_HOLD_FLIPS
-	sta zeroHold
-	lda currentScreenBuffer
-	sta zeroSeenBuffer
-!same:
-	sty zeroFamily
-	tya
-	asl
-	asl
-	asl
-	sta zeroWaveTag
-	lda zeroHold
-	bne !holding+
-	sta zeroHoldMask
-	beq !colours+
-!holding:
-	lda currentScreenBuffer
-	cmp zeroSeenBuffer
-	beq !colours+
-	sta zeroSeenBuffer
-	dec zeroHold
-!colours:
-	//; One store per register: the split IRQ can arrive while this runs.
-	ldx zeroFamily
-	lda zeroHoldMask
-	ora familyBit, x
-	sta zeroDarkMask
-	ldx #3
-!register:
-	txa
-	asl
-	asl
-	asl
-	tay
-	lda zeroDarkMask
-	and familyBit, x
-	bne !dark+
-	tya
-	ora familyLevel, x
-	tay
-!dark:
-	lda heightToColor, y
-	sta ecmColours, x
-	dex
-	bpl !register-
-	rts
-familyBit:
-	.byte $01, $02, $04, $08
 
 //; =============================================================================
 #endif // !GFX_DONOR (code)
@@ -1406,9 +876,6 @@ familyBit:
 //; Filled at build time by the web app based on BarStyle selection
 	.fill BAR_STYLE_SIZE_WATER, $00
 
-* = ECM_CHARSET_ADDRESS + (32 * 8) "ECM Bar Chars"
-//; Inverted copies of the bar chars, made by InitializeECM.
-	.fill BAR_STYLE_SIZE_WATER, $00
 
 * = SCREEN0_ADDRESS "Screen 0"
 	.fill $400, $00

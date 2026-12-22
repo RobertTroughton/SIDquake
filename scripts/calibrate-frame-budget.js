@@ -75,7 +75,7 @@ function parse(out) {
     // redraw a frame, dozens of play calls) is not a measurement.
     if (render.calls > 1.05 || play.calls > 16) return null;
     return { rate: render.calls, irq, playCalls: play.calls, playAvg: play.avg,
-        mainCycles: wo('ApplySmoothing') + wo('RenderBars') };
+        mainCycles: wo('ApplySmoothing') + wo('RenderBars') + wo('CommitBarColours') };
 }
 
 async function measure(cfg, method, env, tune) {

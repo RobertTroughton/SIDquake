@@ -18,13 +18,6 @@
       "charsetAddress": "0x7800",
       "charsetSize": "0x700",
       "colorTableAddress": "0x6D80",
-      "extraGraphics": [
-        {
-          "name": "Graphics: ECM bar chars (built at startup)",
-          "addr": "0x6900",
-          "len": "0x00F0"
-        }
-      ],
       "colorEffectModeAddress": "0x4060",
       "lineGradientColorsAddress": "0x4061",
       "songNameColorAddress": "0x4072",
