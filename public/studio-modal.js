@@ -551,10 +551,13 @@ class StudioModal {
         return inp.default ? 'default artwork' : 'none';
     }
 
+    // key, val and tag are plain text: titles, authors and file names land here.
     manifestRow(key, val, tag, tagCls, goTab) {
         const go = goTab ? `<button type="button" class="mf-go" data-go="${goTab}">edit ›</button>` : '';
-        return `<tr><td>${key}</td><td class="mf-val">${val}${go}</td>`
-            + `<td><span class="mf-tag ${tagCls}">${tag}</span></td></tr>`;
+        const esc = (t) => String(t).replace(/[&<>"]/g, c =>
+            ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        return `<tr><td>${esc(key)}</td><td class="mf-val">${esc(val)}${go}</td>`
+            + `<td><span class="mf-tag ${tagCls}">${esc(tag)}</span></td></tr>`;
     }
 
     renderManifest() {
