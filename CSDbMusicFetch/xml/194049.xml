@@ -21,7 +21,7 @@
 <Achievement><Compo>C64 Music</Compo>
 <Place>7</Place>
 </Achievement>
-<Rating>9.48</Rating>
+<Rating>9.5</Rating>
 <ScreenShot>https://csdb.dk/gfx/releases/194000/194049.png</ScreenShot>
 <ReleasedBy><Group><ID>396</ID>
 <Name>Genesis Project</Name>
@@ -157,7 +157,7 @@ https://dirquake.c64demo.com : a tool - mostly for C64GFX.com - to quickly grab 
 </DownloadLink>
 <DownloadLink><Link>http://csdb.dk/getinternalfile.php/201992/My_PALs_Must_Have_a_Clue_at_This_Rate.prg</Link>
 <CounterLink>https://csdb.dk/release/download.php?id=239823</CounterLink>
-<Downloads>559</Downloads>
+<Downloads>560</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
 </DownloadLinks>

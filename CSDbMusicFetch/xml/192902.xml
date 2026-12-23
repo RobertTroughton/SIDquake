@@ -30,7 +30,7 @@
 <FoundMonth>9</FoundMonth>
 <FoundYear>1993</FoundYear>
 <Website>http://samar.group/</Website>
-<Rating>8.66</Rating>
+<Rating>8.61</Rating>
 <Grouptypes><Grouptype>Music Group</Grouptype>
 <Grouptype>Magazine Staff</Grouptype>
 <Grouptype>Demo Group</Grouptype>
@@ -178,7 +178,7 @@ https://dirquake.c64demo.com : a tool - mostly for C64GFX.com - to quickly grab 
 </UsedSIDs>
 <DownloadLinks><DownloadLink><Link>http://csdb.dk/getinternalfile.php/200813/MCH-Monty.prg</Link>
 <CounterLink>https://csdb.dk/release/download.php?id=238578</CounterLink>
-<Downloads>755</Downloads>
+<Downloads>756</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
 <DownloadLink><Link>http://csdb.dk/getinternalfile.php/200814/MCH-Monty.sid</Link>
