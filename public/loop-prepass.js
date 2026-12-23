@@ -42,7 +42,7 @@ import { PLAY_CYCLE_CAP, makeAnalyserApi, startTune } from './analyser-session.j
 // spectrometer-bake-core.js), so bump it whenever a change here or in
 // analyser-session.js moves what findStateLoop answers;
 // scripts/test-analysis-version.js fails until it is bumped.
-export const PREPASS_VERSION = 1;
+export const PREPASS_VERSION = 2;
 
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;

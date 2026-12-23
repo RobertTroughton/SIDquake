@@ -15,7 +15,10 @@ const MAX_CALLS_PER_FRAME = 16;
 // Init's cycle budget: sid_analyze's per-song ceiling, ~20 s of C64 time.
 // Julian_Jaymz/Slanted's init alone takes 2,040,135 cycles.
 export const INIT_CYCLE_CAP = 20000000;
-export const PLAY_CYCLE_CAP = 20000;   // one raster frame, matches sid_analyze
+// A play call's cycle budget: two raster frames. $D012 follows total cycles, so
+// a call that does some work and then waits for a line can start just past it
+// and need most of a second frame. sid_analyze (sid_processor.cpp) allows one.
+export const PLAY_CYCLE_CAP = 40000;
 
 export function makeAnalyserApi(module) {
     const cw = (n, r, a) => module.cwrap(n, r, a);
@@ -90,9 +93,10 @@ export function playTiming({ speed, subtune, isNtsc = false, ciaWritten, latch }
 // describes ({ musicStart, loadAddress, initAddress, playAddress, speed }, as
 // parseSidHeader in psid.js returns it), poke `patches` ([address, value] pairs)
 // over it, and run init for `subtune` with write tracking on. Returns
-// { play, callsPerFrame, framesPerCall }: `play` is the playCaller, or null when
-// init did not return or left nothing to call; the timing is read either way.
-export function startTune(module, api, sidBytes, tune, { subtune = 0, isNtsc = false, patches = null } = {}) {
+// { play, returned, callsPerFrame, framesPerCall }: `play` is the playCaller, or
+// null when init did not return (`returned` false) or left nothing to call; the
+// timing is read either way.
+export function startTune(module, api, sidBytes, tune, { subtune = 0, isNtsc = false, patches = null, initCap = INIT_CYCLE_CAP } = {}) {
     api.cpuInit();
     api.env();
     loadMusic(module, sidBytes, tune.musicStart, tune.loadAddress);
@@ -100,11 +104,11 @@ export function startTune(module, api, sidBytes, tune, { subtune = 0, isNtsc = f
     api.reset();
     api.track(1);
     api.setA(subtune); api.setX(subtune); api.setY(subtune);
-    const inited = api.exec(tune.initAddress, INIT_CYCLE_CAP);
+    const inited = api.exec(tune.initAddress, initCap);
     const play = inited ? playCaller(api, tune.playAddress) : null;
     const timing = playTiming({
         speed: tune.speed, subtune, isNtsc,
         ciaWritten: api.ciaWritten(), latch: api.ciaLo() | (api.ciaHi() << 8),
     });
-    return { play, ...timing };
+    return { play, returned: !!inited, ...timing };
 }

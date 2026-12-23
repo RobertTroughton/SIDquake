@@ -13,7 +13,7 @@
  *                   looping, fading and cut-off synthetic rows (so whitening
  *                   and the bake defaults it reads are covered too);
  *   pre-pass        findStatePeriod on synthetic hashes, and findStateLoop and
- *                   fingerprintTune on two tunes built in the test.
+ *                   fingerprintTune on tunes built in the test.
  *
  * A deliberate change bumps the version and pins the hash this prints in PINNED.
  * Needs public/sidquake.wasm; no browser. Run with
@@ -33,7 +33,7 @@ const FRAME_HZ = 50.1245;
 // The hash each version answers with.
 const PINNED = {
     loopDetect: { version: 1, hash: '5845ef4ec197ecc6' },
-    prepass: { version: 1, hash: 'fb0bce06055eeb9a' },
+    prepass: { version: 2, hash: '7d80f127d153a837' },
 };
 
 let failures = 0;
@@ -134,7 +134,15 @@ function prepassHash(module, { findStatePeriod, findStateLoop, fingerprintTune }
         0x8e, 0x00, 0x11, 0x8e, 0x00, 0xd4,
         0x4c, 0x31, 0xea,
     ]) });
-    for (const tune of [vsync, irq]) {
+    // The same counter behind about 31,000 cycles of delay: over one frame,
+    // within the play budget.
+    const slow = psid({ play: 0x1006, code: asm(0x1000, [
+        0xa9, 0x00, 0x8d, 0x00, 0x11, 0x60,
+        0xa0, 0x18, 0xa2, 0x00, 0xca, 0xd0, 0xfd, 0x88, 0xd0, 0xf8,
+        0xae, 0x00, 0x11, 0xe8, 0xe0, 55, 0xd0, 0x02, 0xa2, 0x00,
+        0x8e, 0x00, 0x11, 0x8e, 0x00, 0xd4, 0x60,
+    ]) });
+    for (const tune of [vsync, irq, slow]) {
         parts.push(findStateLoop(module, tune, { subtune: 0, maxFrames: 1000, minLoopFrames: 10, confirmFrames: 50 }));
         const fp = fingerprintTune(module, tune, { maxFrames: 200 });
         parts.push(fp && { ...fp, hashes: Array.from(fp.hashes) });

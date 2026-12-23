@@ -43,8 +43,9 @@ function tuneFrom(sidBytes, { initAddress, playAddress, loadAddress }) {
 }
 
 // Load the music into CPU RAM (applying byte patches), init the tune, and step
-// `frames` play calls with recording on. Returns the per-frame first-write
-// orders (arrays of register offsets 0..), or null when init never returns.
+// `frames` play calls with recording on. Returns { orders, timedOut }: the
+// per-frame first-write orders (arrays of register offsets 0..) and whether a
+// play call ran out of cycles and ended the run early. Null when init never returns.
 // Leaves memory-access flags populated.
 function loadAndRun(module, api, sidBytes, opts, patches) {
     const { subtune = 0, frames = SHADOW_SCAN_FRAMES, warmup = 8 } = opts;
@@ -52,9 +53,10 @@ function loadAndRun(module, api, sidBytes, opts, patches) {
     if (!play) return null;
 
     const orders = [];
+    let timedOut = false;
     for (let f = 0; f < frames; f++) {
         api.record(1);
-        if (play(PLAY_CYCLE_CAP) === 0) break;
+        if (play(PLAY_CYCLE_CAP) === 0) { timedOut = true; break; }
         if (f < warmup) continue;
         const len = api.seqLen();
         const seen = new Set(), order = [];
@@ -65,7 +67,7 @@ function loadAndRun(module, api, sidBytes, opts, patches) {
         }
         orders.push(order);
     }
-    return orders;
+    return { orders, timedOut };
 }
 
 function dominantOrder(orders) {
@@ -102,12 +104,12 @@ const SHADOW_BYTES = 0x200;        // the redirect target: two whole pages
 
 // Two consecutive pages the tune never reads, writes or executes, searched from
 // the top of RAM down (below the $D000 I/O block). Returns the first page's high
-// byte, or null if the tune leaves no such pair. Reads the access map left by the
-// most recent run, so call it after pass 1 and before pass 2 reinitialises it.
-function pickShadowPage(api) {
+// byte, or null if the tune leaves no such pair. `touched` marks every address
+// any of the songs accessed in pass 1.
+function pickShadowPage(touched) {
     for (let page = 0xCE; page >= 0x02; page--) {
         let used = false;
-        for (let off = 0; off < SHADOW_BYTES && !used; off++) used = api.access(((page << 8) + off) & 0xffff) !== 0;
+        for (let off = 0; off < SHADOW_BYTES && !used; off++) used = touched[((page << 8) + off) & 0xffff] !== 0;
         if (!used) return page;
     }
     return null;
@@ -132,25 +134,51 @@ export function buildFullOrder(observed, consistency, numChips) {
     return full;   // exactly 25 * numChips entries
 }
 
-// Full shadow analysis. Returns:
+// Full shadow analysis. opts.subtunes lists every song the export will let the
+// user play (default: opts.subtune alone); the redirect has to hold for all of
+// them at once, while the replay order is taken from opts.subtune. Returns:
 //   { suitable, consistency, order, storeSites:[offsets in the music image],
-//     redirectComplete, leakedWrites } .
+//     redirectComplete, leakedWrites, timedOut } .
 export function analyzeShadow(module, sidBytes, opts) {
     const api = makeAnalyserApi(module);
     const { loadAddress } = opts;
     const numChips = Math.min(Math.max(opts.numChips || 1, 1), MAX_SHADOW_CHIPS);
     const musicLen = sidBytes.length - parseSidHeader(sidBytes).musicStart;
+    const { subtune = 0 } = opts;
+    const subtunes = [subtune, ...(opts.subtunes || []).filter((s) => s !== subtune)];
 
-    // Pass 1: unpatched run -> write-order consistency + execute flags.
-    const orders = loadAndRun(module, api, sidBytes, opts);
-    if (!orders) {
-        // Init never returned, so nothing below would describe the tune.
-        return {
-            suitable: false, initFailed: true, consistency: 0, variants: 0,
-            order: fallbackOrder(numChips), numChips, usedFallback: true,
-            storeSites: [], redirectComplete: false, leakedWrites: 0, overflowWrites: 0,
-        };
+    // Absolute stores whose high operand byte can be repointed at the shadow:
+    // STA abs $8D, STA abs,X $9D, STA abs,Y $99, STX abs $8E, STY abs $8C.
+    const STORE_OPS = new Set([0x8D, 0x9D, 0x99, 0x8E, 0x8C]);
+
+    // Pass 1: unpatched runs -> write-order consistency, store sites and the
+    // memory the songs touch.
+    const sites = new Set();   // offset within the music image of the operand high byte
+    const touched = new Uint8Array(0x10000);
+    let orders = null, timedOut = false;
+    for (const song of subtunes) {
+        const run = loadAndRun(module, api, sidBytes, { ...opts, subtune: song });
+        if (!run) {
+            // Init never returned, so nothing below would describe the tune.
+            return {
+                suitable: false, initFailed: true, timedOut, consistency: 0, variants: 0,
+                order: fallbackOrder(numChips), numChips, usedFallback: true,
+                storeSites: [], redirectComplete: false, leakedWrites: 0, overflowWrites: 0,
+            };
+        }
+        if (song === subtune) orders = run.orders;
+        if (run.timedOut) timedOut = true;
+        // STA $D4xx sites are looked for among EXECUTED opcodes (8D abs / 9D abs,X /
+        // 99 abs,Y with high byte $D4). Opcode bytes only, so neither data nor an
+        // operand that happens to read like a store matches.
+        for (let a = loadAddress; a < loadAddress + musicLen - 2; a++) {
+            if (!(api.access(a) & MEM_OPCODE)) continue;
+            if (!STORE_OPS.has(api.rd(a))) continue;
+            if (api.rd(a + 2) === SID_BASE_HI) sites.add(a + 2 - loadAddress);
+        }
+        for (let a = 0; a < 0x10000; a++) if (api.access(a)) touched[a] = 1;
     }
+    const storeSites = [...sites].sort((a, b) => a - b);
     const ord = dominantOrder(orders);
     // We always produce a full 25-register replay order: the tune's detected
     // order when it's consistent enough, otherwise the safe fallback. Low
@@ -158,42 +186,31 @@ export function analyzeShadow(module, sidBytes, opts) {
     const usedFallback = !(ord.consistency >= ORDER_CONSISTENCY_MIN && ord.order.length > 0);
     const fullOrder = buildFullOrder(ord.order, ord.consistency, numChips);
 
-    // Find STA $D4xx store sites among EXECUTED opcodes (8D abs / 9D abs,X /
-    // 99 abs,Y with high byte $D4). Opcode bytes only, so neither data nor an
-    // operand that happens to read like a store matches.
-    const storeSites = [];   // offset within the music image of the operand high byte
-    // Absolute stores whose high operand byte can be repointed at the shadow:
-    // STA abs $8D, STA abs,X $9D, STA abs,Y $99, STX abs $8E, STY abs $8C.
-    const STORE_OPS = new Set([0x8D, 0x9D, 0x99, 0x8E, 0x8C]);
-    for (let a = loadAddress; a < loadAddress + musicLen - 2; a++) {
-        if (!(api.access(a) & MEM_OPCODE)) continue;
-        if (!STORE_OPS.has(api.rd(a))) continue;
-        if (api.rd(a + 2) === SID_BASE_HI) storeSites.push((a + 2 - loadAddress));
-    }
-
     // Simulation shadow page (the exporter picks the real one). It has to be two
     // pages the tune never touches: then every access inside them during pass 2
     // came from the redirect and nothing else, which is what makes the overflow
     // check below trustworthy - and it stops the redirect corrupting the tune's
     // own data, which would make the leak check meaningless.
-    const shadowHi = pickShadowPage(api) ?? 0xCE;
+    const shadowHi = pickShadowPage(touched) ?? 0xCE;
 
     // Pass 2: patch every site's high byte to the shadow page and re-run; if the
     // redirect is complete, ZERO writes should reach the real $D4xx registers.
     const patches = storeSites.map(off => [loadAddress + off, shadowHi]);
-    loadAndRun(module, api, sidBytes, opts, patches);
-    // Write counts are kept per register ($00-$1F), pooled across every chip in
-    // $D400-$D7FF - so any chip's leaked write shows up here whatever its address.
-    let leaked = 0;
-    for (let reg = 0; reg < CHIP_STRIDE; reg++) leaked += api.sidWrites(reg);
+    let leaked = 0, overflowWrites = 0;
+    for (const song of subtunes) {
+        const run = loadAndRun(module, api, sidBytes, { ...opts, subtune: song }, patches);
+        if (!run || run.timedOut) timedOut = true;
+        // Write counts are kept per register ($00-$1F), pooled across every chip in
+        // $D400-$D7FF - so any chip's leaked write shows up here whatever its address.
+        for (let reg = 0; reg < CHIP_STRIDE; reg++) leaked += api.sidWrites(reg);
 
-    // Indexed stores (STA $D4xx,X/Y) can reach past the last register the player's
-    // mirror covers - a redirected write beyond MIRROR_BYTES lands on whatever the
-    // player put after the mirror (the replay-order table, for a start). Nothing in
-    // the leak count catches that, since such a write never touches $D400-$D7FF.
-    let overflowWrites = 0;
-    for (let off = MIRROR_BYTES; off < SHADOW_BYTES; off++) {
-        if (api.access(((shadowHi << 8) + off) & 0xffff) & MEM_WRITE) overflowWrites++;
+        // Indexed stores (STA $D4xx,X/Y) can reach past the last register the player's
+        // mirror covers - a redirected write beyond MIRROR_BYTES lands on whatever the
+        // player put after the mirror (the replay-order table, for a start). Nothing in
+        // the leak count catches that, since such a write never touches $D400-$D7FF.
+        for (let off = MIRROR_BYTES; off < SHADOW_BYTES; off++) {
+            if (api.access(((shadowHi << 8) + off) & 0xffff) & MEM_WRITE) overflowWrites++;
+        }
     }
     const redirectComplete = leaked === 0 && overflowWrites === 0;
 
@@ -201,7 +218,9 @@ export function analyzeShadow(module, sidBytes, opts) {
         // Shadow is usable as long as every SID write can be redirected, and lands
         // inside the mirror when it is. The per-frame order only decides whether we
         // bake the detected order or the fallback - it never blocks the tune.
-        suitable: redirectComplete,
+        // A scan that ended early may have missed a store, so it proves nothing.
+        suitable: redirectComplete && !timedOut,
+        timedOut,
         consistency: ord.consistency,
         variants: ord.variants,
         order: fullOrder,       // 25 entries per chip, each an offset from $D400
