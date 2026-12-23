@@ -11,7 +11,8 @@
  *
  * It also checks that analyze() reports every address the tune writes,
  * including $FFFF and zero-page $FF, each subtune's calls per frame, and the
- * play calls that stopped the analysis.
+ * play calls that stopped the analysis, and that a MUS tune is refused with a
+ * message that says so.
  *
  * Needs public/sidquake.wasm; no browser. Run with
  * `node scripts/test-sidquake-core.js`.
@@ -77,6 +78,17 @@ function check(ok, what, detail) {
         const r = await analyzer.analyze(20);
         check(JSON.stringify(r.callsPerFrameBySong) === '[1,4]', 'callsPerFrameBySong', JSON.stringify(r.callsPerFrameBySong));
         check(r.playTimeouts === 2, 'playTimeouts', `${r.playTimeouts}`);
+    }
+
+    console.log('a Compute! Sidplayer (MUS) tune is refused by name');
+    {
+        const mus = psid({ code: Uint8Array.from([0x60, 0x60, 0x60, 0x60]) });
+        mus[0x77] = 0x01;                               // flags bit 0: MUS data
+        const consoleError = console.error;
+        console.error = () => {};
+        const message = await analyzer.loadSID(mus.buffer).then(() => 'loaded', (e) => e.message);
+        console.error = consoleError;
+        check(/MUS/.test(message), 'the message says what the file is', message);
     }
 
     console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');

@@ -163,7 +163,8 @@ class SIDAnalyzer {
                     '-4': 'Unsupported SID version',
                     '-5': 'Missing load address or bad data offset',
                     '-6': 'Out of memory',
-                    '-7': 'SID data does not fit in C64 memory at its load address'
+                    '-7': 'SID data does not fit in C64 memory at its load address',
+                    '-8': 'Compute! Sidplayer (MUS) tunes are not supported'
                 };
                 throw new Error(errors[result] || `Unknown error: ${result}`);
             }

@@ -60,6 +60,10 @@ The rest:
 - `scripts/test-sidquake-core.js`: starting the page's analyser leaves the
   `SIDquakeModule` factory callable for the other loaders, and `analyze()`
   reports writes to `$FFFF` and zero-page `$FF`.
+- `scripts/test-bake-worker.js`: an engine download that failed is tried again
+  by the next scan, in the worker and in the page fallback.
+- `scripts/test-manifest-escape.js`: header text and file names reach the export
+  manifest escaped.
 - `scripts/test-zip-writer.js`, `scripts/test-share-shards.js`: the hand-written
   zip layout, and the three copies of the share-meta shard hash agree.
 - `scripts/test-render-determinism.js`: a render on either engine depends only

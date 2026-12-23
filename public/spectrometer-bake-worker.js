@@ -40,14 +40,17 @@ const engineInstances = new Map();   // name -> Promise<Module>
 function loadEngine(name) {
     const spec = ENGINE_MODULES[name] || ENGINE_MODULES.resid;
     if (!engineInstances.has(name)) {
-        engineInstances.set(name, (async () => {
+        const loading = (async () => {
             if (typeof self[spec.global] !== 'function') importScripts(bust(spec.script));
             const factory = self[spec.global];
             if (typeof factory !== 'function') throw new Error(`engine glue ${spec.script} did not define ${spec.global}`);
             return factory({
                 locateFile: (path) => (path === spec.wasm ? bust(new URL(spec.wasm, self.location.href).href) : path),
             });
-        })());
+        })();
+        engineInstances.set(name, loading);
+        // A failed download must not answer every later request.
+        loading.catch(() => engineInstances.delete(name));
     }
     return engineInstances.get(name);
 }

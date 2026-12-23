@@ -151,10 +151,11 @@ const PAGE_ENGINES = {
 };
 const pageEngineInstances = new Map();
 
-async function loadEngineOnPage(name) {
+// Exported for scripts/test-bake-worker.js.
+export async function loadEngineOnPage(name) {
     const spec = PAGE_ENGINES[name] || PAGE_ENGINES.resid;
     if (!pageEngineInstances.has(name)) {
-        pageEngineInstances.set(name, (async () => {
+        const loading = (async () => {
             if (typeof self[spec.global] !== 'function') {
                 if (typeof window !== 'undefined' && window.loadScript) {
                     await window.loadScript(spec.script);
@@ -177,7 +178,9 @@ async function loadEngineOnPage(name) {
             // A dedicated instance for the bake, so it never disturbs the module the
             // page is using for playback / analysis.
             return factory();
-        })());
+        })();
+        pageEngineInstances.set(name, loading);
+        loading.catch(() => pageEngineInstances.delete(name));
     }
     return pageEngineInstances.get(name);
 }
