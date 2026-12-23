@@ -60,10 +60,30 @@ called that way. A load that fails any check, including "does not fit in 64K"
 - `SIDAnalyzer` class wrapping all WASM calls via `cwrap()`
 - Manages WASM heap memory allocation for file transfers
 - Provides clean JS API: `loadSID()`, `analyze()`, `updateMetadata()`, `createModifiedSID()`
-- `analyze()` returns `initTimeouts`, the number of songs whose init never
-  returned; those songs have no memory map. The Modified Memory row then reads
-  "Unknown" when nothing was traced and appends "(incomplete)" otherwise, and an
-  export with save/restore logs a console warning.
+- `analyze()` wraps `sid_analyze`. The page takes its memory map from
+  `memory-map.js` instead; `sid_analyze` is what the goldens and
+  `test-memory-map.js` compare against.
+
+**`memory-map.js`** - which RAM the songs in an export use
+- `mapMemory()` answers what `sid_analyze` does (modified addresses, play rate,
+  SID chips, code and data bytes) from the exported `cpu_*` calls, in the bake
+  worker (`mapTuneMemory()` in `spectrometer-bake-runner.js`), so the page stays
+  live and a new tune cancels the old one's run.
+- `ui.js` `ensureMemoryMap()` maps the chosen song, or every song when all are
+  kept, once per choice. An export waits for the map of the current choice.
+- Each song runs for ten minutes of raster frames (`MAP_FRAMES`), so a tune that
+  plays eight times a frame gets eight times the play calls. A song and the
+  whole run each have a cycle budget; songs stopped by it count in
+  `truncatedSongs`.
+- The run stops with `memoryFull` once no free block could hold the smallest
+  player (`MIN_PLAYER_BYTES`), and the page then offers no visualizer.
+- `modifiedAddresses` is everything init or play wrote and the layout keeps off
+  it. `saveRestoreAddresses` is play's writes only, or everything when a run
+  ended early.
+- An init that never returns still contributes what it wrote before the cap.
+  The Modified Memory row reads "Unknown" when nothing was traced and appends
+  "(incomplete)" when any song timed out or was cut short, and an export with
+  save/restore logs a console warning.
 
 **`analysis-store.js`**, **`loop-prepass.js`**, **`spectrometer-shadow-detect.js`**
 and the `spectrometer-bake*.js` family consume the analyser; the bake is
@@ -72,10 +92,15 @@ drive the analyser CPU through **`analyser-session.js`**: `startTune()` sets up
 the C64 environment, loads the music with one `cpu_load_memory` call
 (`loadMusic()`), dropping any byte that would land past `$FFFF` as
 `sid_analyze` refuses such a tune, runs init for the subtune and returns the
-play caller and the subtune's play rate. Each play call gets the same
-20,000-cycle budget as `sid_analyze` (`PLAY_CYCLE_CAP`). They read the PSID
+play caller and the subtune's play rate. Each play call gets two raster frames
+of cycles (`PLAY_CYCLE_CAP`), because a call that waits for a raster line can
+start just past it; `sid_analyze` allows 20,000. They read the PSID
 header with **`psid.js`** `parseSidHeader()`; `sid-playback.js` is a classic
 script and keeps its own reader.
+
+The shadow scan covers every song the export keeps: store sites are pooled, and
+the redirect has to hold in each song. A play call that runs out of cycles makes
+the tune unsuitable, since later stores were never seen.
 
 The "these bars will be empty" warning (`analyzeVuVisibility`, run by `ui.js`
 `checkVuVisibility`) steps the song the export plays (`exportSubtuneIndex()`)

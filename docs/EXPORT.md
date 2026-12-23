@@ -25,7 +25,13 @@ User selects visualizer + options
 - `PRGBuilder`: Low-level binary PRG construction
 - `SIDquakePRGExporter`: High-level export combining SID + visualizer
 - Memory layout engine: calculates non-overlapping placement of music data, player code, and visualizer assets
+- Placement keeps code, graphics, routines and baked data off the RAM the tune
+  writes while it runs (`_tuneRamRanges()`), as well as off its file
 - Multi-SID support, save/restore routines
+- An export is refused when the tune plays more often per frame than the
+  player's `maxCallsPerFrame`. The data block has one play rate, so an export
+  that keeps songs of different rates plays them all at the starting song's; the
+  Song tab says so
 - Compression integration via CompressorManager
 
 The data block the exporter writes (`generateDataBlock()`) is a contract with

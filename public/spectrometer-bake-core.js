@@ -37,6 +37,7 @@
 import * as bake from './spectrometer-bake.js';
 import { findStateLoop, PREPASS_VERSION } from './loop-prepass.js';
 import { LOOP_DETECT_VERSION } from './loop-detect.js';
+import { mapMemory } from './memory-map.js';
 import { PAL_FRAME_HZ, NTSC_FRAME_HZ } from './analyser-session.js';
 
 // The versions of the loop detection and the register pre-pass a scan result
@@ -452,6 +453,12 @@ export function createBakeCore(loadEngine) {
     }
 
     return {
+        // The RAM a tune uses (memory-map.js), run here so that it shares this
+        // core's analyser instance and its place in the worker's queue.
+        async mapMemory(sidBytes, options = {}) {
+            return mapMemory(await loadEngine('resid'), sidBytes, options);
+        },
+
         // Analysis-only entry point (#2/#3): render + loop detection ONLY - no vector
         // quantization - and return just the timing summary the UI needs (length, loop
         // point, keyframe count) to price the fps options before any PRG is generated.

@@ -23,8 +23,7 @@ Everything else in Part 1 that could be done in JS has been. What is left needs
 something this list cannot supply on its own:
 
 - **Assets** — the preview GIFs above.
-- **A WASM rebuild** (`[WASM]`) — a real Cancel for the 30,000-frame load
-  analysis, the `playAddress == 0` case, and the `png_converter` hardening and
+- **A WASM rebuild** (`[WASM]`) — the `playAddress == 0` case, and the `png_converter` hardening and
   caching. Each needs emsdk, and rebuilding the committed `.wasm` on a different
   toolchain version is a deliberate decision about the shipped binaries rather
   than a side effect of a fix.
@@ -58,10 +57,9 @@ produces a wrong result or dead UI.
 **The problem.** Two separate slow passes, both unconditional, neither explained
 before it starts.
 
-1. **On every load**, `analyzer.analyze(30000)` (`ui.js:702`) emulates 30,000
-   frames — ten minutes of PAL playback — synchronously, so the overlay it sits
-   behind cannot even update (see "Synchronous analysis" below). Nobody who only
-   wants to *hear* the tune needs this.
+1. **On every load**, the memory map (`memory-map.js`) emulates ten minutes of
+   the chosen song. It runs in the worker, but the load still waits for it.
+   Nobody who only wants to *hear* the tune needs this.
 2. **At Generate**, `runTuneAnalysis` renders the whole tune to find its loop or
    fade-out (`ui.js:2966` for spectrometer players, `ui.js:3002` for everyone
    else). Minutes on a long tune, behind a full-screen modal overlay, at the last
@@ -95,8 +93,8 @@ Export, and no prompt is needed at all.
 - **Move the too-long check before the render.** `resolveAdvancedRate` returning
   null (`ui.js:2988-2995`) tells the user "this tune is too long for the
   spectrometer" *after* minutes of rendering.
-- **Defer the 30,000-frame load analysis** until the Studio opens (`ui.js:674`).
-  A listener never needs it; it costs 63 KB of WASM and seconds of CPU per load.
+- **Defer the memory map** until the Studio opens (`ui.js` `ensureMemoryMap`).
+  A listener never needs it.
 
 **What already works, and what has to be built.** The transport is ready — the
 bake runs in a real Web Worker, each job has its own `AbortController` reachable
@@ -264,18 +262,9 @@ other twenty places that needed them.
   while the dialog is open) and blurs rather than stranding focus in a hidden
   dialog when that button is gone; its arrow handler is scoped to the canvas, so
   the Size slider keeps its own arrow keys.
-- **The file load still has no Cancel, and can't have one in JS.** `sid_analyze`
-  is a single synchronous WASM call — measured at ~470 ms for a one-song tune on
-  a fast desktop, and it runs the whole loop again per subtune — so the main
-  thread is held for its entire run and a Cancel button would be unclickable.
-  What was fixable is fixed: the overlay used to tick a fake `setInterval`
-  percentage the browser could not deliver until after the call had finished, so
-  it sat at 0% and jumped to 100%. It now says what is happening and that the
-  page will pause, and yields a frame so that message is on screen before the
-  freeze. A real Cancel needs `[WASM]`: chunk `sid_analyze` into resumable
-  batches with an entry point the JS side can drive frame by frame. The
-  overlay is a labelled dialog that announces on a
-  throttle, focuses Cancel and makes the page behind `inert`.
+- **The file load still has no Cancel button.** The memory map runs in the worker
+  and takes an `AbortSignal`, so the overlay only needs a button that aborts it
+  and puts the previous tune back.
 - **HVSC results now paint in chunks.** It is a proper listbox — roving
   tabindex, arrows, Home/End, PageUp/Down, type-ahead, announced counts — and a
   search paints 60 rows at a time across frames, abandoning the tail when the
@@ -643,12 +632,15 @@ rebuild. `docs/CPU_CORES.md` "What is still not modelled" has the detail.
   and now on the reSID engine, but exports at one call a frame (50 a second):
   the players only call play a whole number of times a frame. Worth a warning
   in the UI if it turns up in practice.
+- An export that keeps songs of different play rates plays them all at one rate,
+  because the data block has a single calls-per-frame byte. Per-song rates need a
+  table in the block and code in the players to read it. [asm]
 ### Performance
 
-- The same tune is stepped five times: `sid_analyze` (30,000 frames per subtune,
-  main thread), the VU check, the loop pre-pass and the shadow check (twice),
+- The same tune is stepped five times: the memory map (in the worker), the VU
+  check, the loop pre-pass and the shadow check (twice),
   each reloading and re-initing. One C++ pass could produce the memory map,
-  per-call fingerprints and write orders; `sid_analyze` could also stop once the
+  per-call fingerprints and write orders; the map could also stop once the
   state loop is found and no new access flags appear. [WASM]
 - Playback renders on the main thread with 0.37–0.74 s queued. Running
   `sidplayfp.wasm` in the AudioWorkletGlobalScope would drop that dependency and
@@ -680,7 +672,6 @@ left:
 
 ## Performance
 - **`png_converter` conversion cost** — `getPixelColor` scans ~119 palettes × 16 per pixel and re-runs full-image passes up to ~65× on VICE screenshots. Cache a `colorIndex[320*200]` in `setImageData`. [WASM]
-- **Synchronous analysis** — `sid_analyze` runs 30,000 frames in one call, so the busy overlay can't update. Chunk it or move it to a Web Worker.
 - **Main-thread index cost — mostly closed.** The STIL commentary is a separate
   file now, fetched only when something reads it, which takes the index from
   11.9 MB to 7.7 MB. The tree build over 61,157 entries went from ~190 ms to

@@ -5,6 +5,7 @@ paths:
   - "public/analysis-store.js"
   - "public/loop-prepass.js"
   - "public/analyser-session.js"
+  - "public/memory-map.js"
   - "public/psid.js"
   - "public/spectrometer-*.js"
   - "public/bake-dsp.js"
@@ -17,6 +18,8 @@ paths:
   - "scripts/test-bake-cache.js"
   - "scripts/test-baked-decoder.js"
   - "scripts/test-shadow-replay.js"
+  - "scripts/test-shadow-detect.js"
+  - "scripts/test-memory-map.js"
   - "scripts/test-vu-visibility.js"
   - "tools/songlengths/**"
 ---

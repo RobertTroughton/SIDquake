@@ -51,6 +51,12 @@ class UIController {
         // On by default, since most exports want the length; per-SID, so it
         // never carries into the next file (see processFile).
         this._singleSongLock = true;
+        // Memory maps of the loaded tune by the songs they cover, as promises
+        // (see ensureMemoryMap), and what stops the ones still running.
+        this._memoryMaps = new Map();
+        this._memoryMapAbort = null;
+        // Which of them analysisResults holds.
+        this._mapped = { maps: null, key: null };
         // Whether the loaded tune is invisible to the live bar methods, and which
         // tune that answer belongs to (an _analysisToken). See checkVuVisibility.
         this._vuBlind = null;
@@ -982,6 +988,12 @@ class UIController {
 
             this.sidHeader = header;
             this.analyzer.sidHeader = header;
+            if (this._memoryMapAbort) this._memoryMapAbort.abort();
+            this._memoryMapAbort = new AbortController();
+            this._memoryMaps = new Map();
+            // Whether to export one tune out of several is about the file in
+            // hand, not the next one.
+            this._singleSongLock = true;
             if (window.studioModal) window.studioModal.refreshHeader();
 
             this.originalMetadata = {
@@ -994,27 +1006,11 @@ class UIController {
             this.updateTechnicalInfo(header);
             this.updateSongTitle(header);
 
-            const songs = header.songs || 1;
-            this.updateBusy('Analyzing SID Music',
-                songs > 1
-                    ? `Running all ${songs} tunes to see what the music touches. The page pauses while it does.`
-                    : 'Running the music to see what it touches. The page pauses while it does.');
-
-            const frameCount = 30000;
-            // sid_analyze blocks the main thread, so give the browser a frame to
-            // put the message above on screen first - otherwise the freeze
-            // arrives before the explanation for it does.
-            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-
-            this.analysisResults = await this.analyzer.analyze(frameCount);
-
-            this.analyzer.analysisResults = this.analysisResults;
-
-            this.updateZeroPageInfo(this.analysisResults.zpAddresses);
-            this.updateModifiedMemoryCount();
-            this.updateNumCallsPerFrame(this.analysisResults.numCallsPerFrame);
-            this.updateMaxCycles(this.analysisResults.maxCycles);
-            this.updateSidChipCount(this.analysisResults.sidChipCount, this.analysisResults.sidChipAddresses);
+            // Drawn before the memory map, which covers the tune it has selected.
+            this.addSongSelector();
+            this.updateBusy('Analyzing SID Music', 'Running the music to see what it touches.');
+            await this.ensureMemoryMap();
+            this._showMemoryMap();
 
             this.elements.songTitleSection.classList.remove('disabled');
             this.elements.songTitleSection.classList.add('visible');
@@ -1030,9 +1026,6 @@ class UIController {
             // ...and so does a widened search window: a long tune the user chose
             // to keep looking at says nothing about the next one.
             this._scanWindowOverride = 0;
-            // Whether to export one tune out of several is about the file in
-            // hand, not the next one.
-            this._singleSongLock = true;
             // New SID: the forced-loop decision belongs to the previous tune.
             this._loopChoiceTouched = false;
             this._loopChoiceAsked = false;
@@ -1054,6 +1047,8 @@ class UIController {
 
             this.showModal(`Successfully analyzed: ${file.name}`, true);
         } catch (error) {
+            // Another tune was loaded meanwhile: the overlay is that load's now.
+            if (error.name === 'AbortError') return;
             this.hideBusy();
             this.showModal(`Error: ${error.message}`, false);
             console.error(error);
@@ -1061,8 +1056,6 @@ class UIController {
     }
 
     showExportSection() {
-        this.addSongSelector();
-
         this.initVisualizerSelection();
 
         // Kick off PRG exporter load eagerly so the user doesn't wait when they click Export.
@@ -1191,6 +1184,81 @@ class UIController {
         note.textContent = this._singleSongLock
             ? `Untick to keep all ${songs} tunes, switchable on the C64.`
             : `All ${songs} tunes kept, so no song length or Spectrometer.`;
+        // The C64 program holds one play rate, the starting tune's.
+        const rates = Object.values(this.analysisResults?.callsPerFrameBySong || {});
+        if (!this._singleSongLock && new Set(rates).size > 1) {
+            note.textContent += ` They don't all run at the same speed: every one will play at tune `
+                + `${this.exportSubtuneIndex() + 1}'s.`;
+        }
+    }
+
+    /** Which songs the export holds, as the key their memory map is kept under. */
+    _memoryMapKey() {
+        return this.multiSongExport() ? 'all' : this.exportSubtuneIndex();
+    }
+
+    /**
+     * Make analysisResults describe the songs the export will hold: the RAM they
+     * use, their play rate and their chips (public/memory-map.js). Each choice
+     * is run once per loaded tune. Rejects when the run fails.
+     */
+    async ensureMemoryMap() {
+        const key = this._memoryMapKey();
+        const maps = this._memoryMaps;
+        if (!maps.has(key)) {
+            const subtunes = key === 'all'
+                ? Array.from({ length: Math.min(this.sidHeader.songs, 256) }, (_, i) => i) : [key];
+            const run = this._runMemoryMap(this.analyzer.createModifiedSID(), subtunes);
+            maps.set(key, run);
+            run.catch(() => maps.delete(key));
+        }
+        const result = await maps.get(key);
+        // Another tune, or another song, may have been picked meanwhile.
+        if (maps === this._memoryMaps && key === this._memoryMapKey()) {
+            this.analysisResults = result;
+            this.analyzer.analysisResults = result;
+            this._mapped = { maps, key };
+        }
+        return result;
+    }
+
+    async _runMemoryMap(sidBytes, subtunes) {
+        const cb = window.cacheBust || (s => s);
+        const signal = this._memoryMapAbort?.signal;
+        const { mapTuneMemory } = await import(cb('./spectrometer-bake-runner.js'));
+        return mapTuneMemory(sidBytes, { subtunes, signal });
+    }
+
+    /** Put the current memory map on the technical details panel. */
+    _showMemoryMap() {
+        const r = this.analysisResults;
+        this.updateZeroPageInfo(r.zpAddresses);
+        this.updateModifiedMemoryCount();
+        this.updateNumCallsPerFrame(r.callsPerFrameBySong[this.exportSubtuneIndex()] || r.numCallsPerFrame);
+        this.updateMaxCycles(r.maxCycles);
+        this.updateSidChipCount(r.sidChipCount, r.sidChipAddresses);
+    }
+
+    /**
+     * Map the songs now chosen, then redraw what depends on it: which
+     * visualizers and methods can take them.
+     */
+    async _refreshForSongChoice() {
+        const token = this._analysisToken;
+        try {
+            await this.ensureMemoryMap();
+        } catch (e) {
+            // The export asks again, and reports it if it still fails.
+            if (token === this._analysisToken) console.warn('Memory analysis failed:', e);
+            return;
+        }
+        if (token !== this._analysisToken) return;
+        this._showMemoryMap();
+        this._syncSingleSongLock();
+        // With no visualizer yet the grid is still to be drawn, from this map.
+        if (this.selectedVisualizer) this.buildVisualizerGrid();
+        if (window.studioModal) window.studioModal.queueRefresh();
+        this.startBackgroundAnalysis();
     }
 
     // The chosen tune, or whether there is one at all, decides what a measurement
@@ -1216,7 +1284,7 @@ class UIController {
             }
         }
         if (window.studioModal) window.studioModal.queueRefresh();
-        this.startBackgroundAnalysis();
+        this._refreshForSongChoice();
     }
 
     async initVisualizerSelection() {
@@ -1256,12 +1324,13 @@ class UIController {
         grid.setAttribute('aria-label', 'Visualizer');
 
         // Unused here: the call-rate gate is applied per card in createVisualizerCard.
-        const requiredCalls = this.analysisResults?.numCallsPerFrame || 1;
+        const requiredCalls = this.analysisResults?.requiredCallsPerFrame || 1;
 
         const compatible = [];
         const incompatible = [];
 
         const modifiedAddresses = this.analysisResults?.modifiedAddresses || [];
+        const saveRestoreAddresses = this.analysisResults?.saveRestoreAddresses || modifiedAddresses;
 
         for (const viz of VISUALIZERS) {
             // Shadow/FFT variants are reached through the base card's data-source
@@ -1275,10 +1344,11 @@ class UIController {
                     // non-executed bytes) underestimates the SID's footprint and
                     // could mark a layout valid that overlaps the tune.
                     this.sidHeader.fileSize || this.analysisResults?.dataBytes || 0x2000,
-                    modifiedAddresses
+                    modifiedAddresses,
+                    saveRestoreAddresses
                 );
 
-                if (validLayouts.filter(l => l.valid).length === 0) {
+                if (this.analysisResults?.memoryFull || validLayouts.filter(l => l.valid).length === 0) {
                     incompatible.push(viz);
                 } else {
                     compatible.push(viz);
@@ -1335,7 +1405,7 @@ class UIController {
         card.className = 'visualizer-card';
         card.dataset.id = visualizer.id;
 
-        const requiredCalls = this.analysisResults?.numCallsPerFrame || 1;
+        const requiredCalls = this.analysisResults?.requiredCallsPerFrame || 1;
         const requiredSidChips = this.analysisResults?.sidChipCount || 1;
         // Gate a bar card by the group's most capable source: a fast/multi-SID
         // tune should still offer the card and just restrict the sources that
@@ -1461,7 +1531,7 @@ class UIController {
 
     // Is a specific data-source variant usable for the current tune?
     dataSourceUsable(variant) {
-        const requiredCalls = this.analysisResults?.numCallsPerFrame || 1;
+        const requiredCalls = this.analysisResults?.requiredCallsPerFrame || 1;
         const requiredSid = this.analysisResults?.sidChipCount || 1;
         const maxCalls = variant?.configData?.maxCallsPerFrame ?? Infinity;
         const maxSid = variant?.configData?.maxSIDChips ?? Infinity;
@@ -1484,8 +1554,10 @@ class UIController {
         if (!variant?.configData || !this.prgExporter || !this.sidHeader) return true;
         const sidSize = this.sidHeader.fileSize || this.analysisResults?.dataBytes || 0x2000;
         const modified = this.analysisResults?.modifiedAddresses || [];
+        if (this.analysisResults?.memoryFull) return false;
         const layouts = this.prgExporter.selectValidLayouts(
-            variant.configData, this.sidHeader.loadAddress, sidSize, modified);
+            variant.configData, this.sidHeader.loadAddress, sidSize, modified,
+            this.analysisResults?.saveRestoreAddresses || modified);
         return layouts.some(l => l.valid);
     }
 
@@ -2794,7 +2866,8 @@ class UIController {
 
         await this.ensurePRGExporter();
 
-        const layouts = this.prgExporter.selectValidLayouts(config, sidLoadAddress, sidSize, modifiedAddresses);
+        const layouts = this.prgExporter.selectValidLayouts(config, sidLoadAddress, sidSize, modifiedAddresses,
+            this.analysisResults?.saveRestoreAddresses || modifiedAddresses);
 
         layouts.sort((a, b) => a.vizStart - b.vizStart);
 
@@ -4026,10 +4099,12 @@ class UIController {
         // A play call that never returned stops that song's analysis there, so
         // anything it would have touched later is missing too.
         const playTimeouts = this.analysisResults?.playTimeouts || 0;
-        if (initTimeouts > 0 || playTimeouts > 0) {
+        const truncated = this.analysisResults?.truncatedSongs || 0;
+        if (initTimeouts > 0 || playTimeouts > 0 || truncated > 0) {
             const why = [];
             if (initTimeouts > 0) why.push(`${initTimeouts} subtune(s) had an init routine that never returned`);
             if (playTimeouts > 0) why.push(`${playTimeouts} subtune(s) had a play call that never returned`);
+            if (truncated > 0) why.push(`${truncated} subtune(s) were too much work to run to the end`);
             countElement.textContent += ' (incomplete)';
             countElement.title = `${why.join(', and ')}, so the memory map may be incomplete for those ` +
                 `song(s). Exports that need this information (anything but the default player) may not ` +
@@ -4174,6 +4249,18 @@ class UIController {
         if (!this.selectedVisualizer) {
             this.showExportStatus('Choose what people will see first — pick one on the Visualizer tab.', 'error');
             return;
+        }
+
+        // The checks below, and the layout itself, need the memory map of the songs
+        // as they are chosen now. Usually it is there already.
+        if (this._mapped.maps !== this._memoryMaps || this._mapped.key !== this._memoryMapKey()) {
+            this.showBusy('Analyzing SID Music', 'Running the music to see what it touches.');
+            try {
+                await this.ensureMemoryMap();
+            } catch (e) {
+                this.showExportStatus(`Could not analyse this tune: ${e.message}`, 'error');
+                return;
+            } finally { this.hideBusy(); }
         }
 
         // Refuse to build when the selection can't actually work for this tune

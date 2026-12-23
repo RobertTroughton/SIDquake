@@ -118,7 +118,9 @@ self.onmessage = (ev) => {
                     self.postMessage({ type: 'progress', id, label, fraction, extra }),
             };
             const bytes = new Uint8Array(sidBytes);
-            if (op === 'analyze') {
+            if (op === 'map') {
+                self.postMessage({ type: 'done', id, result: await core.mapMemory(bytes, opts) });
+            } else if (op === 'analyze') {
                 self.postMessage({ type: 'done', id, result: await core.analyze(bytes, opts) });
             } else {
                 const r = await core.renderAndBake(bytes, opts);

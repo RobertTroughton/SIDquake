@@ -239,3 +239,11 @@ export async function analyzeSpectrometer(sidBytes, options = {}) {
     if (worker) return runInWorker(worker, 'analyze', sidBytes, opts);
     return fallbackCore.analyze(sidBytes, opts);
 }
+
+// Which RAM the tune uses, its play rate and its chips: see memory-map.js for
+// the options and the result.
+export async function mapTuneMemory(sidBytes, options = {}) {
+    const worker = await getWorker();
+    if (worker) return runInWorker(worker, 'map', sidBytes, options);
+    return fallbackCore.mapMemory(sidBytes, options);
+}

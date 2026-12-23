@@ -13,6 +13,9 @@
  *     worklet still has queued, and that is subtracted;
  *   - the VU-visibility answer is filed under the tune it was worked out for,
  *     not one that loaded while it was being worked out;
+ *   - a load overtaken by another ends quietly, and the second tune's memory map
+ *     is the one in use;
+ *   - the memory map follows the Song tab's choice;
  *   - a tune with play address 0 is refused at export with a reason, rather
  *     than exported as a program that calls $0000.
  *
@@ -113,6 +116,35 @@ async function dropFile(page, name, bytes) {
         check('A rejected file leaves the previous tune loaded',
             after.file === before.file && after.title === before.title && after.player === before.player,
             JSON.stringify({ before, after }));
+
+        // --- a load overtaken by another, and the map of the chosen song -------
+        const overtaken = await page.evaluate(async ([one, two]) => {
+            const ui = window.uiController;
+            const file = (b64, name) => new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name);
+            const said = [];
+            const real = ui.showModal;
+            ui.showModal = (text, ok) => { if (!ok) said.push(text); return real.call(ui, text, ok); };
+            try {
+                const first = ui.processFile(file(one, 'one.sid'));
+                while (ui.currentFileName !== 'one.sid' || !ui._memoryMaps.size) await new Promise(r => setTimeout(r, 1));
+                await Promise.all([first, ui.processFile(file(two, 'two.sid'))]);
+            } finally { ui.showModal = real; }
+            const maps = [];
+            const note = () => maps.push([ui._mapped.key, ui.analysisResults.modifiedAddresses.length]);
+            note();
+            const sel = document.getElementById('songSelector');
+            sel.value = '3';
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            await ui.ensureMemoryMap();
+            note();
+            return { said, file: ui.currentFileName, maps };
+        }, ['trident-cheap.sid', 'martingalway-rambofirstbloodii.sid']
+            .map(f => fs.readFileSync(path.join(SIDS, f)).toString('base64')));
+        check('A load overtaken by another ends quietly',
+            overtaken.said.length === 0 && overtaken.file === 'two.sid', JSON.stringify(overtaken.said));
+        check('The memory map follows the chosen song',
+            overtaken.maps[0][0] === 0 && overtaken.maps[0][1] > 4000 && overtaken.maps[1][0] === 2,
+            JSON.stringify(overtaken.maps));
 
         // --- a fresh load is not re-initialised by the first Play --------------
         const inits = await page.evaluate(async () => {

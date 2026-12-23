@@ -183,9 +183,32 @@ class SIDquakePRGExporter {
         return 0x04; // best effort if bank 0 is unusually full
     }
 
+    // RAM the loaded tune writes while it runs, as merged [start, end) ranges.
+    // Its init clears or fills it on the C64 after the player is in place, so
+    // nothing may be put there. Zero page, the stack and the I/O block are left
+    // out: nothing is ever placed in them.
+    _tuneRamRanges(modifiedAddresses = this.analyzer?.analysisResults?.modifiedAddresses) {
+        const ranges = [];
+        for (const a of [...(modifiedAddresses || [])].sort((x, y) => x - y)) {
+            if (a < 0x0200 || (a >= 0xD000 && a <= 0xDFFF)) continue;
+            const last = ranges[ranges.length - 1];
+            if (last && a <= last.end) last.end = Math.max(last.end, a + 1);
+            else ranges.push({ start: a, end: a + 1 });
+        }
+        return ranges;
+    }
+
+    // The addresses the save/restore routines cover: what the tune's play
+    // routine writes, when the analysis could tell that from init's writes.
+    _saveRestoreAddresses() {
+        const r = this.analyzer?.analysisResults;
+        return r?.saveRestoreAddresses || r?.modifiedAddresses || null;
+    }
+
     /**
      * Find a location with at least routineSize free bytes that doesn't collide
-     * with any component already added to the builder or a reserved range, and
+     * with any component already added to the builder, a reserved range or RAM
+     * the tune writes, and
      * doesn't fall inside the I/O area at $D000-$DFFF.
      * @param {number} routineSize - bytes needed
      * @param {boolean} align - page-align the result (default). Data read with
@@ -206,7 +229,7 @@ class SIDquakePRGExporter {
         }
 
         // Reserve extra ranges (e.g. the intro screen page) so routines avoid them
-        for (const range of reservedRanges) {
+        for (const range of [...reservedRanges, ...this._tuneRamRanges()]) {
             usedRanges.push({ start: range.start, end: range.end });
         }
 
@@ -332,8 +355,13 @@ class SIDquakePRGExporter {
             ? this.calculateSaveRestoreSize(modifiedAddresses).totalSize : 0;
     }
 
-    selectValidLayouts(vizConfig, sidLoadAddress, sidSize, modifiedAddresses = null) {
+    // modifiedAddresses: everything the tune writes, which the player has to be
+    // clear of. saveRestoreAddresses: the part of it the save/restore covers.
+    selectValidLayouts(vizConfig, sidLoadAddress, sidSize, modifiedAddresses = null,
+        saveRestoreAddresses = modifiedAddresses) {
         const validLayouts = [];
+        const tuneRam = this._tuneRamRanges(modifiedAddresses || []);
+        const hitsTuneRam = (start, end) => tuneRam.some(r => start < r.end && r.start < end);
 
         // The SID data range - save/restore routines are placed separately in free memory
         let effectiveSidStart = sidLoadAddress;
@@ -342,7 +370,7 @@ class SIDquakePRGExporter {
         // Cap at 0xFFFF to handle high-memory SIDs correctly
         if (effectiveSidEnd > 0xFFFF) effectiveSidEnd = 0xFFFF;
 
-        const srSize = this._saveRestoreSizeFor(vizConfig, modifiedAddresses);
+        const srSize = this._saveRestoreSizeFor(vizConfig, saveRestoreAddresses);
 
         // Relocatable players aren't bound to their declared banks: at export the
         // exporter relocates the graphics into any free VIC bank and the code into
@@ -378,11 +406,13 @@ class SIDquakePRGExporter {
                     if (gStart < 0xE000 && gEnd > 0xD000) return false; // $D000-$DFFF I/O
                 } else if (gEnd > 0xD000) return false;                // gfx can't cross into I/O
                 if (gStart < effectiveSidEnd && effectiveSidStart < gEnd) return false;  // vs the tune
+                if (hitsTuneRam(gStart, gEnd)) return false;            // vs RAM it writes
                 for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
                 // Graphics the player builds at startup below the image (extraGraphics).
                 for (const x of (baseLayout.extraGraphics || [])) {
                     const xs = b + parseInt(x.addr) - baseAddr, xe = xs + parseInt(x.len);
                     if (xs < effectiveSidEnd && effectiveSidStart < xe) return false;
+                    if (hitsTuneRam(xs, xe)) return false;
                 }
                 return true;
             };
@@ -414,6 +444,8 @@ class SIDquakePRGExporter {
             // Check for overlaps - visualizer vs SID data range (without save/restore)
             const hasOverlap = !(vizEnd <= effectiveSidStart || vizStart >= effectiveSidEnd);
 
+            const overTuneRam = hitsTuneRam(vizStart, vizEnd);
+
             const sidStartHex = '$' + effectiveSidStart.toString(16).toUpperCase().padStart(4, '0');
             const sidEndHex = '$' + effectiveSidEnd.toString(16).toUpperCase().padStart(4, '0');
 
@@ -434,13 +466,14 @@ class SIDquakePRGExporter {
             validLayouts.push({
                 key: key,
                 layout: layout,
-                valid: !hasOverlap && srFits,
+                valid: !hasOverlap && !overTuneRam && srFits,
                 vizStart: vizStart,
                 vizEnd: vizEnd,
                 saveRestoreStart: saveRestoreStart,
                 saveRestoreEnd: saveRestoreStart + srSize,
                 overlapReason: hasOverlap
                     ? `Overlaps with SID (${sidStartHex}-${sidEndHex})`
+                    : overTuneRam ? 'The tune uses this memory while it plays'
                     : (!srFits ? `Tune self-modifies too much memory (${Math.round(srSize / 1024)}K save/restore won't fit)` : null)
             });
         }
@@ -501,10 +534,10 @@ class SIDquakePRGExporter {
     generateDataBlock(sidInfo, analysisResults, header, saveRoutineAddr, restoreRoutineAddr, numCallsPerFrame, maxCallsPerFrame, selectedSong = 0, modifiedCount = 0, sidChipCount = 1, needsSaveRestore = true, introScreenHi = 0x04, musicLoopFrames = 0) {
         const data = new Uint8Array(0x100);
 
-        let effectiveCallsPerFrame = numCallsPerFrame;
+        const effectiveCallsPerFrame = numCallsPerFrame;
         if (maxCallsPerFrame !== null && numCallsPerFrame > maxCallsPerFrame) {
-            console.warn(`SID requires ${numCallsPerFrame} calls per frame, but visualizer supports max ${maxCallsPerFrame}. Limiting to ${maxCallsPerFrame}.`);
-            effectiveCallsPerFrame = maxCallsPerFrame;
+            throw new Error(`This tune plays ${numCallsPerFrame} times a frame and this visualizer ` +
+                `manages ${maxCallsPerFrame}, so it would play too slowly.`);
         }
 
         // $xx00-$xx0B: jump table (layout contract with SIDPlayers/INC/common.asm).
@@ -1769,7 +1802,7 @@ class SIDquakePRGExporter {
     // is repointed, so all four chips share one mirror page at their natural $20
     // spacing. Fails loudly if the tune isn't suitable (a SID write that can't be
     // redirected, or chips off the $D400/$20 grid) or the store sites don't line up.
-    async processSpectrometerShadow(vizConfig, layout, sidInfo, header, selectedSong = 0) {
+    async processSpectrometerShadow(vizConfig, layout, sidInfo, header, selectedSong = 0, singleSong = true) {
         const sidBytes = this.analyzer.createModifiedSID();
         if (!sidBytes) throw new Error('Shadow: could not obtain SID data for the current tune');
 
@@ -1796,6 +1829,10 @@ class SIDquakePRGExporter {
             playAddress: header.playAddress,
             loadAddress: header.loadAddress,
             subtune: selectedSong,
+            // Every song the C64's tune keys can reach plays from the same
+            // patched music data, so all of them have to survive the redirect.
+            subtunes: singleSong ? [selectedSong]
+                : Array.from({ length: Math.min(header.songs || 1, 256) }, (_, i) => i),
             numChips,
         });
         if (res.initFailed) {
@@ -1812,6 +1849,12 @@ class SIDquakePRGExporter {
                 `Shadow method won't work for this tune: ${res.leakedWrites} SID ` +
                 `write(s) don't come from a redirectable store instruction, so the ` +
                 `SID can't be fully masked. Use the realtime variant instead.`);
+        }
+        if (res.timedOut) {
+            throw new Error(
+                `Shadow method won't work for this tune: its play routine took too long ` +
+                `in the emulator, so its SID writes can't all be traced. Use the ` +
+                `realtime variant instead.`);
         }
         if (!res.suitable) {
             // An indexed store reached past the last register the mirror covers,
@@ -1964,12 +2007,14 @@ class SIDquakePRGExporter {
             for (let a = lo; a < hi; a++) if (baseBin[a - b] !== 0) return false;
             return true;
         };
+        const tuneRam = this._tuneRamRanges();
         const viable = (b) => {
             const gStart = b + gfxOffset, gEnd = b + size;
             if (gEnd > 0x10000) return false;
             if (b === 0xC000) { if (gEnd > 0xFFFA || !deadUnderIO(b)) return false; }
             else if (gEnd > 0xD000) return false;                     // stay below I/O
             if (gStart < sidEnd && sidStart < gEnd) return false;     // overlaps SID
+            if (tuneRam.some(r => gStart < r.end && r.start < gEnd)) return false;   // or RAM it writes
             // The VIC reads the character ROM at $1000-$1FFF and $9000-$9FFF, so no
             // VIC-fetched graphics (screen/charset/bitmap/sprites) may sit there - it
             // would show the ROM font instead of RAM. Banks 0 and 2 expose it; graphics
@@ -1988,6 +2033,7 @@ class SIDquakePRGExporter {
                 { start: sidStart, end: sidEnd },
                 { start: cp, end: cp + splitOff },
                 gfxRes,
+                ...tuneRam,
             ]);
             if (score > bestScore) { bestScore = score; gfxBankBase = b; codePage = cp; }
         }
@@ -2041,7 +2087,9 @@ class SIDquakePRGExporter {
     // shared loader wants every PRG in the same bank, and only the person
     // building it knows that. Tried first, and only if it is actually viable;
     // otherwise the automatic choice stands.
-    planRelocationCodeOnly(codeTable, codeBin, gfxBin, baseLayout, actualSidAddress, sidDataLength, chooseCodePage, preferredGfxBank = null, reservedRanges = []) {
+    planRelocationCodeOnly(codeTable, codeBin, gfxBin, baseLayout, actualSidAddress, sidDataLength, chooseCodePage, preferredGfxBank = null, userReserved = []) {
+        // The caller's reserved memory, and RAM the tune writes while it runs.
+        const reservedRanges = [...userReserved, ...this._tuneRamRanges()];
         // The table's byte offsets are only meaningful against the exact blob
         // it was generated with (they're regenerated together by the build).
         // A size mismatch means one of the two is stale - relocating anyway
@@ -2096,7 +2144,7 @@ class SIDquakePRGExporter {
             if (gStart < sidEnd && sidStart < gEnd) return false;
             // VIC char-ROM shadow at $1000-$1FFF / $9000-$9FFF - no VIC graphics there.
             for (const romLo of [0x1000, 0x9000]) if (gStart < romLo + 0x1000 && romLo < gEnd) return false;
-            // A range the user reserved is out, the same as the tune's own bytes.
+            // Reserved memory is out, the same as the tune's own bytes.
             for (const r of reservedRanges) if (gStart < r.end && r.start < gEnd) return false;
             for (const x of extrasAt(b)) {
                 if (x.start < sidEnd && sidStart < x.end) return false;
@@ -2131,7 +2179,7 @@ class SIDquakePRGExporter {
         this.lastGfxBankPreferenceHonoured = !preferredGfxBank
             || gfxBankBase === preferredGfxBank;
         if (gfxBankBase === null) {
-            throw new Error(reservedRanges.length
+            throw new Error(userReserved.length
                 ? 'No VIC bank is free for the graphics with the memory you asked to keep free — '
                     + 'reserve less, or choose a player with a smaller graphics image.'
                 : 'Relocation (code-only): no free VIC bank for graphics');
@@ -2640,7 +2688,8 @@ class SIDquakePRGExporter {
             if (!useReloc) {
                 // Layout key from options (passed from UI), else the first valid one
                 if (!layoutKey) {
-                    const validLayouts = this.selectValidLayouts(vizConfig, sidInfo.loadAddress, sidInfo.dataSize, modifiedAddresses);
+                    const validLayouts = this.selectValidLayouts(vizConfig, sidInfo.loadAddress, sidInfo.dataSize,
+                        modifiedAddresses, this._saveRestoreAddresses());
                     const firstValid = validLayouts.find(l => l.valid);
                     if (!firstValid) {
                         throw new Error(`No valid layout found for visualizer ${visualizerName}`);
@@ -2690,7 +2739,8 @@ class SIDquakePRGExporter {
             // Shadow-register method: repoint the tune's $D4xx stores at the
             // player's mirror page and bake the canonical replay order.
             if (vizConfig?.spectrometerShadow) {
-                await this.processSpectrometerShadow(vizConfig, layout, sidInfo, header, selectedSong);
+                await this.processSpectrometerShadow(vizConfig, layout, sidInfo, header, selectedSong,
+                    !!options.singleSong);
             }
 
             // Piano: start the keyboard on the C that shows the most of the
@@ -2772,8 +2822,8 @@ class SIDquakePRGExporter {
             let saveRoutineAddr = 0;
             let restoreRoutineAddr = 0;
 
-            if (needsSaveRestore && this.analyzer.analysisResults && this.analyzer.analysisResults.modifiedAddresses) {
-                const modifiedAddrs = Array.from(this.analyzer.analysisResults.modifiedAddresses);
+            if (needsSaveRestore && this._saveRestoreAddresses()) {
+                const modifiedAddrs = Array.from(this._saveRestoreAddresses());
                 const initTimeouts = this.analyzer.analysisResults.initTimeouts || 0;
                 if (initTimeouts > 0) {
                     console.warn(`Save/restore may miss memory: the memory map may be incomplete for ${initTimeouts} song(s) whose init routine never returned.`);
@@ -2912,7 +2962,7 @@ class SIDquakePRGExporter {
         if (!profile) return { on: true, choice };
         const chips = this.analyzer.analysisResults?.sidChipCount || 1;
         const extra = vizConfig.needsSaveRestore
-            ? saveRestoreCycles(this.analyzer.analysisResults?.modifiedAddresses) : 0;
+            ? saveRestoreCycles(this._saveRestoreAddresses()) : 0;
         const r = chooseEnvelope(profile, budget, chips, extra);
         console.log(`Envelope ${r.on ? 'on' : 'off'}: estimated dropped redraws ` +
             `${Math.round(r.dropOn * 100)}% with it, ${Math.round(r.dropOff * 100)}% without`);

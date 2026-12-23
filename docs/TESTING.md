@@ -40,6 +40,14 @@ The rest:
 - `scripts/test-logo-fit.js`: the logo placement maths.
 - `scripts/test-c64-render.js`, `scripts/test-image-memory.js`: the C64 preview
   matches the export, and converted pictures keep their real memory footprint.
+- `scripts/test-memory-map.js`: `memory-map.js` agrees with `sid_analyze`, scales
+  its play calls by the tune's rate, keeps what a timed-out init wrote, and stops
+  at its budget or when no player could fit.
+- `scripts/test-export-placement.js`: real exports keep off RAM the tune writes,
+  save and restore only play's writes, refuse a rate the player cannot make, and
+  redirect every kept song's SID stores.
+- `scripts/test-export-gate.js`: the page maps the songs the export will hold and
+  offers methods on the fastest one's rate.
 - `scripts/test-gfx-reserve.js`: graphics a player builds at startup
   (`extraGraphics`; a made-up block, since no shipped config has one) are kept
   clear of the tune, code and baked data in an export.

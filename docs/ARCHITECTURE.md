@@ -64,8 +64,8 @@ User drops .sid file
   → ui.js reads ArrayBuffer
   → sidquake-core.js allocates WASM heap, copies data
   → sid_load() parses header
-  → sid_analyze() runs N frames of 6510 emulation
-  → Results returned: addresses, SID writes, memory map
+  → memory-map.js, in the bake worker, runs the chosen song on the 6510 emulator
+  → Results returned: addresses, SID writes, play rate
   → ui.js displays header info, opens the Studio modal (studio-modal.js)
 ```
 
