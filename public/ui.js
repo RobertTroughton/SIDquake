@@ -366,7 +366,11 @@ class UIController {
         modal.classList.add('visible');
         this.pushModalHistory('hvsc');
         const searchBar = document.getElementById('hvscSearchBar');
-        if (searchBar) searchBar.focus();
+        // Not under a finger: focusing the field raises the on-screen keyboard
+        // over half the listing before anyone has asked to type.
+        const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        const target = touch ? document.getElementById('hvscModalClose') : searchBar;
+        if (target) target.focus();
 
         await window.loadScript('hvsc-browser.js');
 

@@ -107,7 +107,7 @@ isn't a dependency (`npm install --no-save playwright`):
 
 | script | covers |
 |---|---|
-| `scripts/mobile-layout-check.js` | HVSC and Studio modals at phone widths, and the HVSC embed's Select staying on screen in portrait and landscape |
+| `scripts/mobile-layout-check.js` | HVSC and Studio modals at phone sizes (fields big enough not to trigger iOS zoom, "Use this tune" at the top, rows left in the listing with a tune playing, the Studio opening itself), and the HVSC embed's Select staying on screen in portrait and landscape |
 | `scripts/logo-drop-check.js` | picking a logo lands in the input the exporter reads |
 | `scripts/studio-smoke-check.js` | load a SID -> Studio -> background analysis -> export manifest, and the sticky visualizer choice; an export mid-scan leaves the length and loop out, one after the scan includes them; the length notice's style, the Generate nudge, and both going away when another tune loads; the footer's measuring indicator, its "calculated" result and its fade; the bars start on the VU Meter on every visit. Builds the share-meta and split-index files first if they are missing |
 | `scripts/device-check.js` | a device matrix from iPhone to 2560px desktop: horizontal scrolling, clipped content, tap target and text sizes, contrast, how many HVSC rows fit |

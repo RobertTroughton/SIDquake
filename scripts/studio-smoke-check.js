@@ -161,15 +161,6 @@ function buildDerived() {
             () => document.querySelectorAll('#exportManifest tr').length);
         check('Export manifest renders rows', manifestRows > 1, `${manifestRows} rows`);
 
-        // --- narrow viewports must not be dropped into the Studio -------------
-        const narrow = await page.evaluate(() => {
-            // matchMedia follows the emulated viewport, so drive it directly:
-            // the Studio's own isNarrow getter is what openForNewFile consults.
-            return { query: StudioModal.NARROW_QUERY, isNarrow: window.studioModal.isNarrow };
-        }).catch(() => null);
-        check('The Studio knows when it is on a narrow viewport',
-            !!narrow && narrow.isNarrow === false, JSON.stringify(narrow));
-
         // --- Generate PRG reachable from every tab ----------------------------
         const genEverywhere = await page.evaluate(() => {
             const tabs = window.studioModal.tabList().map(t => t.id);
@@ -2180,22 +2171,23 @@ function buildDerived() {
             await loadSid(phone, 'Flex-Lundia.sid');
             await phone.waitForFunction(() => window.uiController.sidHeader != null,
                 null, { timeout: 60000 });
-            await phone.waitForTimeout(1500);
+            // Times out into the check below, which says what was missing.
+            await phone.waitForFunction(() => window.studioModal?.isOpen,
+                null, { timeout: 30000 }).catch(() => {});
+            await phone.waitForTimeout(500);
             const studioState = await phone.evaluate(() => ({
-                isNarrow: window.studioModal.isNarrow,
                 isOpen: window.studioModal.isOpen,
-                openBtnVisible: document.getElementById('openStudioBtn')?.offsetParent !== null,
+                playVisible: document.querySelector('#studioPlayerMount .sid-player-play')
+                    ?.offsetParent != null,
             }));
-            check('The Studio does not open itself on a phone',
-                studioState.isNarrow === true && studioState.isOpen === false,
+            check('The Studio opens itself on a phone too', studioState.isOpen === true,
                 JSON.stringify(studioState));
-            check('Open Studio is offered instead', studioState.openBtnVisible === true);
+            check('And the tune can be played from it', studioState.playVisible === true,
+                JSON.stringify(studioState));
 
             // Back is the only close gesture on a phone; without a history entry
             // it leaves the site.
             const backCloses = await phone.evaluate(async () => {
-                document.getElementById('openStudioBtn').click();
-                await new Promise(r => setTimeout(r, 400));
                 const opened = window.studioModal.isOpen;
                 history.back();
                 await new Promise(r => setTimeout(r, 500));
@@ -2204,6 +2196,8 @@ function buildDerived() {
             check('Back closes the Studio instead of leaving the site',
                 backCloses.opened && backCloses.stillOpen === false,
                 JSON.stringify(backCloses));
+            check('Open the Studio is there to go back in', await phone.evaluate(
+                () => document.getElementById('openStudioBtn')?.offsetParent != null));
 
             // The spectrum earns its rows while a tune plays, but not before
             // one is chosen: until then it has no audio to draw and the listing
@@ -2236,7 +2230,6 @@ function buildDerived() {
             await tiny.waitForFunction(() => !!window.uiController, null, { timeout: 20000 });
             await loadSid(tiny, 'JCH-Crystalline.sid');
             await tiny.waitForFunction(() => !!window.uiController.sidHeader, null, { timeout: 60000 });
-            await tiny.evaluate(() => document.getElementById('openStudioBtn').click());
             await tiny.waitForFunction(() => window.studioModal?.isOpen, null, { timeout: 20000 });
             await tiny.evaluate(() => window.studioModal.activate('export'));
             // The manifest shows a single "pick a visualizer first" row until the

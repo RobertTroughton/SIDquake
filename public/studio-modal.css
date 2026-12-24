@@ -614,8 +614,8 @@
     }
 
     .studio-modal-content {
-        width: 100vw;
-        height: 100dvh;
+        width: 100%;
+        height: 100%;
         border-radius: 0;
         border: none;
     }
@@ -661,8 +661,49 @@
         padding: 16px 14px 32px;
     }
 
-    .studio-player-mount {
+    /* Of the player, only Play: enough to hear the tune while working on it,
+       and it fits beside the title. The rest is on the landing card. */
+    .studio-player-mount .sid-player > :not(.sid-player-play),
+    .studio-player-mount .sid-player-credit {
         display: none;
+    }
+
+    .studio-player-mount .sid-player {
+        margin: 0;
+        padding: 0;
+        border: none;
+        background: none;
+    }
+
+    .studio-player-mount .sid-player-play {
+        width: 44px;
+        height: 44px;
+        font-size: 1em;
+    }
+
+    .studio-head .studio-head-icon {
+        display: none;
+    }
+
+    .studio-head-song b,
+    .studio-head-song span {
+        display: block;
+        margin-left: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .studio-head-song span {
+        display: flex;
+        gap: 0.3em;
+        font-size: 0.875em;
+    }
+
+    .studio-head-song .browse-link {
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     /* Thumb-sized controls in the chrome that frames every panel. */
@@ -697,5 +738,147 @@
 @media (max-width: 720px), (max-height: 560px) {
     .studio-nav-status {
         display: inline;
+    }
+}
+
+/* ---------- the footer, moved to the top ----------
+   With no rail Previous/Next are the only way between panels, and the bottom
+   edge is where phone browsers lay their own bars (downloads, toolbars). So
+   the whole row, Generate included, sits under the header instead. */
+@media (max-width: 720px), (max-height: 560px) {
+    .studio-modal-content {
+        position: relative;
+        grid-template-rows: auto auto 1fr;
+    }
+
+    .studio-body {
+        grid-row: 3;
+    }
+
+    .studio-foot {
+        grid-row: 2;
+        position: static;
+        gap: var(--space-sm);
+        padding: 6px 12px;
+        border-top: none;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .studio-foot .export-status:empty {
+        display: none;
+    }
+
+    /* Left at the bottom: it is only news, and nothing moves when it goes. The
+       panels' bottom padding lets every control scroll clear of it. */
+    .studio-foot .studio-length {
+        right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        max-width: calc(100% - 24px);
+    }
+
+    .studio-panels {
+        padding-bottom: 72px;
+    }
+}
+
+/* ---------- a phone held upright ---------- */
+@media (max-width: 720px) {
+    .studio-head {
+        height: 64px;
+        padding: 0 12px;
+        gap: var(--space-sm);
+    }
+
+    .studio-nav-btns {
+        order: -1;
+        flex: 1 0 100%;
+        margin: 0;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+    }
+
+    .studio-nav-btn.prev {
+        grid-column: 1;
+        justify-self: start;
+    }
+
+    .studio-nav-pos {
+        grid-column: 2;
+    }
+
+    .studio-nav-btn.next {
+        grid-column: 3;
+        justify-self: end;
+    }
+
+    .studio-foot .export-status {
+        order: 1;
+        flex: 1 0 100%;
+    }
+
+    .studio-foot .export-button {
+        flex: 1 0 100%;
+        justify-content: center;
+    }
+
+    .studio-panels {
+        padding: 14px 12px 72px;
+    }
+
+    /* A frame inside a frame inside the modal took 60px off a phone's width. */
+    .studio-panel .section-group {
+        padding: 0;
+        border: none;
+        background: none;
+    }
+
+    .studio-panel .info-panels .panel {
+        padding: 14px;
+    }
+
+    /* What gets printed on the C64 screen is 31 characters: give the field the
+       row, with its label above. */
+    .studio-panel .info-row:has(.info-edit) {
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .studio-panel .info-edit {
+        display: flex;
+        align-items: center;
+    }
+
+    .studio-panel .info-input {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+        min-height: 44px;
+    }
+}
+
+@media (max-width: 720px), (max-height: 560px) {
+    .studio-panel-sub {
+        font-size: 0.95em;
+    }
+
+    .studio-nav-pos,
+    .studio-foot .export-status,
+    .studio-foot .studio-length,
+    .studio-length-hint,
+    .studio-manifest .mf-tag,
+    .studio-manifest td:first-child {
+        font-size: 13px;
+    }
+
+    .studio-manifest .mf-val {
+        font-size: 14px;
+    }
+
+    /* The margin takes back what the padding adds, so a 44px target sits in a
+       line of text without spreading the lines apart. */
+    .studio-manifest .mf-go {
+        padding: 14px 8px;
+        margin: -14px 0;
+        font-size: 14px;
     }
 }

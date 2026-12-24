@@ -494,6 +494,7 @@ window.hvscBrowser = (function () {
         wireSearch();
         buildListHeader();
         syncChooseButton();
+        wireInfoToggle();
         // Warm up the playback engine in the background while the user browses,
         // so the Play button is responsive on the very first tune instead of
         // stalling on a cold WASM/audio-worklet load.
@@ -967,6 +968,43 @@ window.hvscBrowser = (function () {
         if (panel) panel.classList.toggle('has-info', hasInfo);
         const browser = document.querySelector('.browser-container');
         if (browser) browser.classList.toggle('has-tune', hasInfo);
+        // The transport appearing below shortens the listing, which can push
+        // the row that was just tapped out of it.
+        const row = hasInfo && document.querySelector('#fileList .file-item.selected');
+        if (row) row.scrollIntoView({ block: 'nearest' });
+    }
+
+    // On a phone the modal's info panel is folded down to its heading
+    // (styles-deferred.css), so the heading is what opens it.
+    function wireInfoToggle() {
+        const panel = document.querySelector('#hvscModal .sid-info-panel');
+        const head = panel && panel.querySelector('.panel-header');
+        if (!head) return;
+        const folds = window.matchMedia('(max-width: 720px), (max-height: 560px)');
+        const sync = () => {
+            if (folds.matches) {
+                head.setAttribute('role', 'button');
+                head.tabIndex = 0;
+                head.setAttribute('aria-expanded', String(panel.classList.contains('is-open')));
+            } else {
+                head.removeAttribute('role');
+                head.removeAttribute('tabindex');
+                head.removeAttribute('aria-expanded');
+            }
+        };
+        const toggle = () => {
+            if (!folds.matches) return;
+            panel.classList.toggle('is-open');
+            sync();
+        };
+        head.addEventListener('click', toggle);
+        head.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            toggle();
+        });
+        folds.addEventListener('change', sync);
+        sync();
     }
 
     function escapeHtml(str) {
@@ -1213,6 +1251,10 @@ window.hvscBrowser = (function () {
                 + 'It plays here for preview, but can’t be loaded into the SIDquake tool '
                 + '(RSID needs a real C64 environment). Choose a PSID tune to use it in SIDquake.</div>';
         }
+        // Folded on a phone, the panel would swallow the answer.
+        const panel = document.querySelector('#hvscModal .sid-info-panel');
+        const head = panel && panel.querySelector('.panel-header');
+        if (head && !panel.classList.contains('is-open')) head.click();
     }
 
     // Hand a chosen SID back to whoever is hosting the browser.
