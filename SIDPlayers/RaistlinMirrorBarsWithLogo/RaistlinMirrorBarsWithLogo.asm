@@ -216,6 +216,7 @@ barGradientColors:                      // $80-$A7: per-bar colours (colorEffect
 //; when the envelope would cost the tune its frame rate (relocCodeBaseNoEnv).
 #if !SPECTROMETER_NO_ADSR
 #define SPECTROMETER_ADSR
+#define SPECTROMETER_ENVELOPE_CURVE
 #endif
 //; Claims scaled by $D418 volume - see INC/spectrometer.asm. Each claim
 //; casts octave ghosts (SPECTROMETER_HARMONICS is left off: its per-waveform

@@ -105,6 +105,9 @@ decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 //; swell and plucked notes bloom and ring like they sound. Level is held in
 //; bar units (8.8 fixed point), decay/release reuse the release-rate table
 //; (the real SID uses the same rate curve for both). ~80 cycles per voice.
+//;
+//; #define SPECTROMETER_ENVELOPE_CURVE replaces that straight fall with the
+//; SID's own (EnvFall).
 //; =============================================================================
 
 #if SPECTROMETER_ADSR
@@ -187,6 +190,46 @@ pulseKernel:  .byte hkPulseThin - harmonicTable, hkPulseThin - harmonicTable, hk
 .const volFollow  = $0290   //; 12 bytes, indexed by the chip's first voice
 .const volFallCtr = $029c   //; 12 bytes
 .const volSeen    = $02a8   //; 12 bytes
+#endif
+
+#if SPECTROMETER_FILTER
+//; SID filter (optional: #define SPECTROMETER_FILTER, on top of the octave
+//; ghosts): a voice $D417 routes through the filter loses height on every bar
+//; past the cutoff, FILTER_OCTAVE_LOSS of a full bar per octave, so its ghosts
+//; go first and a closing filter sweeps the voice off the spectrum. One table
+//; read per claim. Low-pass trims above the cutoff, high-pass below, band-pass
+//; both; with neither or both of low- and high-pass there is no slope to draw.
+//; The bar scale is linear, so the slope is chosen by eye, not in dB.
+.const FILTER_OCTAVE_LOSS = 0.25
+.const FILTER_MAX_CUT = 49          //; cutoffs past the last bar still trim nothing below it
+.const FILTER_CENTRE = 50           //; table index of the cutoff's own bar
+.const FILTER_TABLE_SIZE = FILTER_CENTRE + NUM_FREQUENCY_BARS
+
+.function filterLoss(bars) {
+	.return bars <= 0 ? 0 : min(MAX_BAR_HEIGHT, round(bars * MAX_BAR_HEIGHT * FILTER_OCTAVE_LOSS * 8 / NUM_FREQUENCY_BARS))
+}
+//; Height lost, indexed by bar - cutoff bar + FILTER_CENTRE. The low-pass
+//; table's first 40 entries are 0: unfiltered voices read those.
+filterLossLow:	.fill FILTER_TABLE_SIZE, filterLoss(i - FILTER_CENTRE)
+filterLossHigh:	.fill FILTER_TABLE_SIZE, filterLoss(FILTER_CENTRE - i)
+filterLossBand:	.fill FILTER_TABLE_SIZE, filterLoss(abs(i - FILTER_CENTRE))
+
+//; $D418 bits 4-6 (low, band, high) to a table; 0 = no slope. Low- or
+//; high-pass with band-pass still falls off on one side only.
+filterModeLo:	.byte 0, <filterLossLow, <filterLossBand, <filterLossLow, <filterLossHigh, 0, <filterLossHigh, 0
+filterModeHi:	.byte 0, >filterLossLow, >filterLossBand, >filterLossLow, >filterLossHigh, 0, >filterLossHigh, 0
+
+//; Cutoff ($D416 >> 3) to its bar, for each SIDModel. The bars are log-spaced
+//; from SID frequency $0100. The 8580 is close to linear at 5.8 Hz a step; the
+//; 6581 varies a lot from chip to chip: these are rough figures for one.
+.function hzToCutoffBar(hz) {
+	.return max(0, min(FILTER_MAX_CUT, round(log(hz * 16777216 / 985248 / 256) / log(2) * NUM_FREQUENCY_BARS / 8)))
+}
+.var cutoff6581 = List().add(220, 225, 235, 245, 260, 290, 330, 390, 510, 690, 980, 1400, 1950, 2750, 3750, 5000)
+.eval cutoff6581.add(4800, 6000, 7200, 8600, 9900, 11100, 12500, 14000, 15000, 16000, 16500, 17000, 17200, 17500, 17800, 18000)
+cutoffBar:
+	.fill 32, hzToCutoffBar(cutoff6581.get(i))
+	.fill 32, hzToCutoffBar(30 + (i * 64 + 32) * 5.8)
 #endif
 
 #endif
@@ -283,6 +326,9 @@ AnalyzeSIDChip:
 #if SPECTROMETER_ADSR && SPECTROMETER_VOLUME
     jsr VolumeFollow
 #endif
+#if SPECTROMETER_ADSR && SPECTROMETER_FILTER
+    jsr ReadFilter
+#endif
     // Analyze voice 0
     jsr AnalyzeSingleVoice
 
@@ -317,6 +363,18 @@ AnalyzeSIDChip:
 #if SPECTROMETER_ADSR
 
 AnalyzeSingleVoice:
+#if SPECTROMETER_FILTER
+    //; Voices come in $D417's bit order: this one's loss table for its claims.
+    lda #<filterLossLow
+    ldx #>filterLossLow
+    lsr filterRoute
+    bcc !unfiltered+
+    lda filterTabLo
+    ldx filterTabHi
+!unfiltered:
+    sta filterClaim + 1
+    stx filterClaim + 2
+#endif
     //; Voice is audibly active only when GATE is set, TEST is clear (TEST
     //; halts the oscillator; hard restart parks voices that way) and a
     //; waveform is selected - wave %0000 outputs silence even though the
@@ -410,12 +468,16 @@ AnalyzeSingleVoice:
     lda (zpRegPtr), y
     and #$0f
     tay
+#if SPECTROMETER_ENVELOPE_CURVE
+    jsr EnvFall
+#else
     sec
     lda envLevelLo, x
     sbc releaseRateLo, y
     sta envLevelLo, x
     lda envLevelHi, x
     sbc releaseRateHi, y
+#endif
     bcc !hitSustain+
     cmp zpTempByte
     bcs !storeDecay+
@@ -498,6 +560,36 @@ EnvFreqToBar:
     sta envBar, y
     jmp EnvClaimBar
 
+#if SPECTROMETER_ENVELOPE_CURVE
+//; One frame of decay or release for voice X at rate nibble Y, on the SID's
+//; curve: it starts at the attack speed of the same nibble and halves (nearly)
+//; as the 8-bit envelope passes 93, 54, 26, 14 and 6. Out: the new level in A
+//; (high) and envLevelLo, carry clear if it fell past 0.
+.function envCurveLevel(counter) { .return round((counter + 1) * (MAX_BAR_HEIGHT + 1) / 256) }
+EnvFall:
+    lda attackRateHi, y
+    sta envFallHi + 1
+    lda attackRateLo, y
+    ldy envLevelHi, x
+    .for (var i = 0; i < 5; i++) {
+        cpy #envCurveLevel(List().add(93, 54, 26, 14, 6).get(i))
+        bcs envFallNow
+        lsr envFallHi + 1
+        ror
+    }
+envFallNow:
+    sta envFallLo + 1
+    sec
+    lda envLevelLo, x
+envFallLo:
+    sbc #$00
+    sta envLevelLo, x
+    lda envLevelHi, x
+envFallHi:
+    sbc #$00
+    rts
+#endif
+
 //; Gate off (or TEST on): ring the release down and keep claiming the bar
 //; the note was last played on (the live frequency registers may hold
 //; hard-restart garbage while the voice is parked).
@@ -506,7 +598,9 @@ EnvRelease:
     lda #ENV_RELEASE
     sta envPhase, x
     lda envLevelHi, x
-    ora envLevelLo, x
+#if !SPECTROMETER_ENVELOPE_CURVE
+    ora envLevelLo, x           //; (the curve's tail can take seconds below 1)
+#endif
     bne !ringing+
     rts
 !ringing:
@@ -514,12 +608,16 @@ EnvRelease:
     lda (zpRegPtr), y
     and #$0f
     tay
+#if SPECTROMETER_ENVELOPE_CURVE
+    jsr EnvFall
+#else
     sec
     lda envLevelLo, x
     sbc releaseRateLo, y
     sta envLevelLo, x
     lda envLevelHi, x
     sbc releaseRateHi, y
+#endif
     bcs !storeRel+
     lda #$00
     sta envLevelLo, x
@@ -791,6 +889,13 @@ volReady: .byte 0
 //; Preserves A and X so callers can chain ghosts.
 ClaimBarAtLevel:
     sta zpTempByte
+#if SPECTROMETER_FILTER
+    sec
+filterClaim:
+    sbc filterLossLow, x
+    beq !silent+                //; nothing left: the bar keeps its colour
+    bcc !silent+
+#endif
     clc
     adc targetBarHeights, x
     bcs !clamp+
@@ -802,8 +907,60 @@ ClaimBarAtLevel:
     sta targetBarHeights, x
     lda waveFamilyCur
     sta barWaveMap, x
+#if SPECTROMETER_FILTER
+!silent:
+#endif
     lda zpTempByte
     rts
+
+#if SPECTROMETER_FILTER
+//; Once per chip, zpRegPtr at the chip's mirror: which voices are filtered and
+//; the loss table for its mode and cutoff.
+ReadFilter:
+    ldy #$17
+    lda (zpRegPtr), y
+    and #$07
+    sta filterRoute
+    beq !done+
+    iny
+    lda (zpRegPtr), y           //; $D418: mode
+    lsr
+    lsr
+    lsr
+    lsr
+    and #$07
+    tax
+    lda filterModeHi, x
+    beq !flat+
+    ldy #$16
+    lda (zpRegPtr), y           //; $D416: cutoff, high 8 bits
+    lsr
+    lsr
+    lsr
+    ldy SIDModel
+    beq !old+
+    ora #$20
+!old:
+    tay
+    sec                         //; table + FILTER_CENTRE - cutoff bar: indexing it
+    lda #FILTER_CENTRE          //; by bar lands on the bar's distance from it
+    sbc cutoffBar, y
+    clc
+    adc filterModeLo, x
+    sta filterTabLo
+    lda filterModeHi, x
+    adc #$00
+    sta filterTabHi
+!done:
+    rts
+!flat:
+    sta filterRoute             //; A = 0
+    rts
+
+filterRoute: .byte 0
+filterTabLo: .byte 0
+filterTabHi: .byte 0
+#endif
 
 #else
 

@@ -17,6 +17,14 @@
 //              never read non-zero is shown at full scale; a falling volume is
 //              followed one step every four frames.
 //
+//   filter     with SPECTROMETER_FILTER, a voice routed through the filter
+//              loses a quarter of a full bar per octave past the cutoff, on the
+//              side(s) the mode cuts; other voices and modes are left alone.
+//
+//   curve      with SPECTROMETER_ENVELOPE_CURVE, the note's level follows an
+//              8-bit SID envelope clocked cycle by cycle: decay to the sustain
+//              level, and release from full and from half way.
+//
 // Usage: node scripts/test-spectrum-harmonics.js
 // Requires java (KickAss) and public/sidquake.wasm. Exits non-zero on failure.
 
@@ -189,6 +197,91 @@ async function main() {
         const want = ghosts(b, level, first);
         check(b >= 0 && got.every((v, i) => v === want[i]), name,
             `got  ${got.join(',')}\n       want ${want.join(',')}`);
+    }
+    console.log('filter');
+    bin = assemble(['NO_HARMONICS', 'SPECTROMETER_FILTER']);
+    // One sawtooth (voice 0-2) with $D415-$D418 set; the claims of the frame.
+    const filtered = ({ v = 0, cutoff, route, mode, model = 1, wave = 0x20 }) => {
+        fresh();
+        write(0x07ca, [model]);   // SIDModel: 1 = 8580
+        const r = new Uint8Array(25);
+        r.set(note(wave), v * 7);
+        r[0x16] = cutoff; r[0x17] = 0xf0 | route; r[0x18] = mode | 15;
+        write(mirror(), r);
+        return frame();
+    };
+    const open = filtered({ cutoff: 0, route: 0, mode: 0x10 });
+    const note0 = open.findIndex(v => v > 0);
+    const hz8580 = (c) => 30 + ((c >> 3) * 64 + 32) * 5.8;
+    const barOf = (hz) => Math.min(49, Math.round(Math.log2(hz * 16777216 / 985248 / 256) * BARS_PER_OCTAVE));
+    const rolled = (cut, sides) => open.map((h, b) => {
+        const past = sides === 'low' ? b - cut : sides === 'high' ? cut - b : Math.abs(b - cut);
+        return h && Math.max(0, h - Math.round(Math.max(0, past) * MAX / 20));
+    });
+    const same = (a, b) => a.every((v, i) => v === b[i]);
+    check(same(open, ghosts(note0, MAX, 1)), 'an unrouted voice is left alone at cutoff 0', open.join(','));
+    for (const [name, mode, sides] of [['low-pass', 0x10, 'low'], ['high-pass', 0x40, 'high'], ['band-pass', 0x20, 'band'],
+        ['low+band-pass', 0x30, 'low'], ['high+band-pass', 0x60, 'high']]) {
+        const bad = [];
+        for (let c = 0; c < 256; c += 8) for (let v = 0; v < 3; v++) {
+            const got = filtered({ v, cutoff: c, route: 1 << v, mode });
+            if (!same(got, rolled(barOf(hz8580(c)), sides))) bad.push(`cutoff ${c} voice ${v}: ${got.join(',')}`);
+        }
+        check(!bad.length, `${name}: every cutoff, each voice`, bad[0]);
+    }
+    for (const [name, mode] of [['no mode', 0], ['notch', 0x50]]) {
+        check(same(filtered({ cutoff: 8, route: 1, mode }), open), `${name}: no slope`);
+    }
+    check(same(filtered({ cutoff: 0, route: 6, mode: 0x10 }), open), 'another voice routed: this one is left alone');
+    {
+        const sums = Array.from({ length: 32 }, (_, i) => filtered({ cutoff: i * 8, route: 1, mode: 0x10, model: 0 })
+            .reduce((a, b) => a + b, 0));
+        check(sums[0] < sums[31] && same(filtered({ cutoff: 255, route: 1, mode: 0x10, model: 0 }), open),
+            '6581: closed trims, fully open does not', sums.join(','));
+    }
+
+    console.log('curve');
+    bin = assemble(['NO_HARMONICS', 'SPECTROMETER_ENVELOPE_CURVE']);
+    // Cycles per envelope step for each rate nibble (wasm/resid/envelope.cc).
+    const PERIOD = [8, 31, 62, 94, 148, 219, 266, 312, 391, 976, 1953, 3125, 3906, 11719, 19531, 31250];
+    const divider = (e) => e > 93 ? 1 : e > 54 ? 2 : e > 26 ? 4 : e > 14 ? 8 : e > 6 ? 16 : 30;
+    const FRAME = 19656;
+    // Envelope (0-255) at the end of each frame, falling from `from`.
+    const sidFall = (rate, from, frames) => {
+        let e = from, left = PERIOD[rate] * divider(e);
+        return Array.from({ length: frames }, () => {
+            for (let c = FRAME; e > 0;) {
+                if (left > c) { left -= c; break; }
+                c -= left; e--; left = PERIOD[rate] * divider(e);
+            }
+            return e;
+        });
+    };
+    for (const [name, sustain, gate] of [['decay to sustain 0', 0, 1], ['release from full', 15, 0], ['release from sustain 7', 7, 0]]) {
+        const bad = [];
+        for (let rate = 0; rate < 16; rate++) {
+            fresh();
+            const ad = gate ? rate : 0, sr = sustain << 4 | (gate ? 0 : rate);
+            const regs = (g) => [0x00, 0x18, 0, 8, 0x20 | g, ad, sr];
+            voice({ voice: regs(1), volume: 15 });
+            let level = frame()[note0];
+            if (!gate) for (let i = 0; i < 40; i++) level = frame()[note0];
+            const from = Math.round(level * 255 / MAX);
+            voice({ voice: regs(gate), volume: 15 });
+            // While gated a bar never falls below the lowest sustain height.
+            const floor = gate ? Math.floor(MAX / 6) : 0;
+            const want = sidFall(rate, from, 1300).map(e => Math.max(floor, e * MAX / 255));
+            // A frame's fall uses the speed it started at, so a fast rate can
+            // run up to one frame's fall ahead where the curve bends.
+            const slack = 4 + MAX * FRAME / PERIOD[rate] / 255;
+            for (let i = 0; i < want.length; i++) {
+                const got = frame()[note0];
+                if (Math.abs(got - want[i]) > slack || (slack > 2 * MAX && want[i] === 0 && i > 3 && got)) {
+                    bad.push(`rate ${rate} frame ${i}: ${got}, SID ${want[i].toFixed(1)}`); break;
+                }
+            }
+        }
+        check(!bad.length, `${name}, every rate`, bad.join('; '));
     }
     bin = assemble();
 

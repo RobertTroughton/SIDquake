@@ -12,7 +12,8 @@
 //;   $0807  .word volScale            - the volume scale (sixteenths)
 //;   $0809  .word harmonicTable       - the series, for the runner to read
 //; -define NO_HARMONICS assembles the octave ghosts instead of the series
-//; ($0809 is then 0).
+//; ($0809 is then 0), -define SPECTROMETER_FILTER the filter roll-off,
+//; -define SPECTROMETER_ENVELOPE_CURVE the SID's decay and release curve.
 //; =============================================================================
 
 //; Constants the spectrometer module expects from its host player. These match
