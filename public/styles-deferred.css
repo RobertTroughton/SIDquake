@@ -2047,9 +2047,11 @@
         padding: 0;
     }
 
+    /* Of the fixed overlay, not dvh: some iOS browsers count the strip under
+       their own toolbars in dvh, which puts the bottom rows out of sight. */
     .hvsc-modal-content {
-        width: 100vw;
-        height: 100dvh;
+        width: 100%;
+        height: 100%;
         max-height: none;
         border-radius: 0;
         border: none;
@@ -5467,4 +5469,260 @@
 .palette-live-label {
     color: var(--text-muted);
     font-size: 0.8em;
+}
+
+/* ==========================================================================
+   Phones
+   After everything it overrides: these sizes are set all over this file.
+   ========================================================================== */
+
+/* The page behind a full-screen modal must not scroll in its place. */
+@media (max-width: 720px), (max-height: 560px), (pointer: coarse) {
+    body:has([data-overlay].visible) {
+        overflow: hidden;
+    }
+
+    .file-list,
+    .sid-info-content,
+    .studio-panels {
+        overscroll-behavior: contain;
+    }
+}
+
+/* iOS zooms the page in when a field under 16px takes focus, and leaves it
+   zoomed. !important because a dozen component rules set these smaller. */
+@media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+/* Instructions for a drag nobody on a phone can make; the buttons beside them
+   say the same thing. */
+@media (hover: none) and (pointer: coarse) {
+    .image-preview-hint,
+    .text-drop-hint {
+        display: none;
+    }
+}
+
+/* ---------- the tune browser ----------
+   "Use this tune" goes to the top: browsers lay their own bars (downloads,
+   toolbars) over the bottom of the page without telling it, so nothing there
+   can be the only way out. It takes the heading's place once there is a tune
+   to use, and the corner X stands in for Close. */
+@media (max-width: 720px), (max-height: 560px) {
+    .hvsc-modal .browser-container {
+        position: relative;
+    }
+
+    .hvsc-modal .browser-header {
+        padding: 10px 12px;
+    }
+
+    .hvsc-modal .browser-title {
+        min-height: 44px;
+        margin-bottom: 0;
+    }
+
+    .hvsc-modal .browser-container:has(.hvsc-choose-btn:enabled) .browser-title {
+        display: none;
+    }
+
+    .hvsc-modal .browser-container:has(.hvsc-choose-btn:enabled) .browser-header {
+        padding-top: 64px;
+    }
+
+    .hvsc-modal .browser-container:has(.hvsc-choose-btn:enabled) .browser-search {
+        margin-top: 0;
+        padding-right: 0;
+    }
+
+    .hvsc-modal .hvsc-choose-btn:disabled {
+        display: none;
+    }
+
+    .hvsc-modal .hvsc-choose-btn:enabled {
+        position: absolute;
+        z-index: 1;
+        top: 10px;
+        left: 12px;
+        right: 64px;
+        font-size: 16px;
+    }
+
+    .hvsc-modal .hvsc-cancel-btn {
+        display: none;
+    }
+
+    .hvsc-modal .hvsc-modal-footer {
+        padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* What sits under the listing once a tune plays, cut to what is used while
+       choosing: the count and the folder come back when nothing is selected,
+       and the site footer credits the engine. The footer keeps its box, because
+       "Use this tune" lives in it. */
+    .hvsc-modal .has-tune .hvsc-modal-footer {
+        padding: 0 0 env(safe-area-inset-bottom, 0px);
+        border-top: none;
+    }
+
+    .hvsc-modal .has-tune .hvsc-path-text,
+    .hvsc-modal .has-tune .status-bar,
+    .hvsc-modal .sid-player-credit {
+        display: none;
+    }
+
+    .hvsc-modal .hvsc-visualizer {
+        height: 40px;
+    }
+
+    .hvsc-modal .sid-info-panel .panel-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 44px;
+        border-bottom: none;
+        cursor: pointer;
+    }
+
+    .hvsc-modal .sid-info-panel .panel-header::after {
+        content: 'Show';
+        color: var(--accent-light);
+        text-transform: none;
+        letter-spacing: 0;
+    }
+
+    .hvsc-modal .sid-info-panel.is-open .panel-header::after {
+        content: 'Hide';
+    }
+
+    .hvsc-modal .sid-info-panel:not(.is-open) .sid-info-content {
+        display: none;
+    }
+}
+
+/* Sideways, "Use this tune" sits beside the search instead of above it, and
+   the spectrum makes way for the listing. */
+@media (max-height: 560px) and (orientation: landscape) {
+    .hvsc-modal .browser-container:has(.hvsc-choose-btn:enabled) .browser-header {
+        padding-top: 10px;
+    }
+
+    .hvsc-modal .browser-search {
+        margin-top: 0;
+        padding-right: 52px;
+    }
+
+    .hvsc-modal .browser-container:has(.hvsc-choose-btn:enabled) .browser-search {
+        padding-right: 222px;
+    }
+
+    .hvsc-modal .hvsc-choose-btn:enabled {
+        left: auto;
+        width: 160px;
+    }
+
+    .hvsc-modal .has-tune .hvsc-visualizer {
+        display: none;
+    }
+
+    .hvsc-modal .sid-info-panel .panel-header {
+        min-height: 36px;
+    }
+}
+
+/* The phone's own buttons set the level, and the slider costs the transport a
+   row. The landing page's player keeps its slider. */
+@media (max-width: 720px) and (pointer: coarse), (max-height: 560px) and (pointer: coarse) {
+    .hvsc-modal .sid-player-volume {
+        display: none;
+    }
+}
+
+/* ---------- text ----------
+   13px for labels and captions, more for anything read as a sentence. */
+@media (max-width: 720px), (max-height: 560px) {
+    .hvsc-listheader .hvsc-col {
+        white-space: nowrap;
+        letter-spacing: 0.02em;
+    }
+
+    .browser-title-sub,
+    .panel-header,
+    .hvsc-listheader .hvsc-col,
+    .hvsc-path-text,
+    .status-bar,
+    .search-result-path,
+    .file-year,
+    .sid-info-label,
+    .sid-info-note,
+    .gallery-subtitle,
+    .gallery-item-name,
+    .gallery-item-reason,
+    .gallery-status-bar,
+    .checkbox-hint,
+    .bar-style-container .bar-style-label,
+    .sid-player-subtune-display,
+    .sid-player-time,
+    .sid-player-speed-btn,
+    .sid-player-credit,
+    .about-section-number,
+    .chip-label,
+    .chip-sublabel,
+    .about-tag,
+    .about-stat-label,
+    .release-artist,
+    .release-artist-name,
+    .release-date,
+    .embed-copy-btn,
+    .site-footer-tech {
+        font-size: 13px;
+    }
+
+    .file-tag,
+    .gallery-item-selected-badge,
+    .gallery-item-type-badge,
+    .logo-type-badge,
+    .hvsc-attribution,
+    .bar-style-thumbnail .style-name,
+    .bar-style-thumbnail .font-case-badge,
+    .bar-style-thumbnail.placeholder {
+        font-size: 12px;
+    }
+
+    .search-result-author,
+    .sid-info-value,
+    .release-title,
+    .releases-credit,
+    .embed-example-desc,
+    .about-musicians-title,
+    .about-musician-link,
+    .about-musicians-credit,
+    .about-link-card p,
+    .about-credit dt,
+    .about-credits-note,
+    .about-github-text p {
+        font-size: 14px;
+    }
+
+    .file-item,
+    .embed-example-name {
+        font-size: 15px;
+    }
+
+    .embed-copy-btn {
+        min-height: 44px;
+        padding-inline: 14px;
+    }
+}
+
+/* Three across, so a style's name fits under its thumbnail. */
+@media (max-width: 480px) {
+    .bar-style-grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
 }

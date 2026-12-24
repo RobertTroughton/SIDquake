@@ -808,7 +808,7 @@ class ImagePreviewManager {
                         <div class="image-preview-overlay">
                             <div class="preview-overlay-content">
                                 <i class="fas fa-upload"></i>
-                                <div class="preview-click-hint">Drag &amp; drop, or click</div>
+                                <div class="preview-click-hint"><span class="for-mouse">Drag &amp; drop, or click</span><span class="for-touch">Tap to choose an image</span></div>
                             </div>
                         </div>
                         <div class="image-preview-loading">

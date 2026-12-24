@@ -74,11 +74,39 @@ every control is disabled and the spectrum has no audio to draw. The info panel
 uses the matching `.has-info` flag. Together these are the difference between
 three visible tunes and ten.
 
+## Nothing vital on a phone's bottom edge
+
+Mobile browsers lay their own bars over the bottom of the page (Chrome on iOS
+does it after every download) and tell the page nothing, so CSS cannot dodge
+them. On narrow or short screens the tune browser therefore puts "Use this
+tune" at the top, in place of the heading, once there is a tune to use; the
+corner X is the only close button. On an upright phone the Studio's
+Previous/Next sit under its header for the same reason. Generate is still at
+the bottom.
+
+Fullscreen modals are `height: 100%` of their fixed overlay rather than
+`100dvh`, and the page behind an open overlay does not scroll.
+
+With a tune playing the listing has to keep at least three rows at 390x664,
+which is what an iPhone has left between Safari's bars. SID Info folds down to
+its heading (`wireInfoToggle` in `hvsc-browser.js`), and the match count, folder
+path, volume slider and engine credit are dropped.
+
 ## Targets and text
 
 - 44px minimum for a touch target, 24px (WCAG 2.2) under a mouse. A control
   wrapped in its own `<label>` counts at the label's size.
-- 12px floor for text. Badges and captions had drifted to 9-11px.
+- 16px for any text field or select under a coarse pointer. iOS zooms the page
+  in when a smaller one takes focus and leaves it zoomed, so everything after
+  that is wider than the screen. One `!important` rule in `styles-deferred.css`
+  covers them all.
+- Opening the tune browser does not focus the search box on a touch screen: that
+  would raise the keyboard over the listing.
+- 12px floor for text. Badges and captions had drifted to 9-11px. On a phone,
+  labels are 13px and anything read as a sentence is 14px or more. The "Phones"
+  section at the end of `styles-deferred.css` holds these sizes; it is last so
+  that it wins over the component rules. The Studio's are at the end of
+  `studio-modal.css`.
 - 4.5:1 contrast for body text, 3:1 for large. The C64 colour swatches are
   exempt under 1.4.11 — reproducing the machine's palette is the point — and
   carry a light divider instead.
@@ -95,7 +123,14 @@ Similarly, double-click is a file-manager habit no touchscreen teaches. A folder
 row in the tune browser opens on a single tap when
 `matchMedia('(pointer: coarse)')` matches.
 
+Wording follows the pointer too: `.for-mouse` / `.for-touch` spans swap "drop a
+file here" for "tap to choose".
+
 ## Known gaps
+
+- The Genesis Project strip is under 12px on every device. `genesis-header.css`
+  is shared verbatim between the Genesis sites, so it has to change in all of
+  them at once. `device-check.js` reports it.
 
 - No `viewport-fit=cover` on any page, so the two `env(safe-area-inset-*)` calls
   (`styles-deferred.css`, `studio-modal.css`) currently evaluate to zero. iOS

@@ -171,6 +171,28 @@ textarea:focus-visible,
     padding: 0;
 }
 
+html {
+    /* Phones inflate text they judge too wide for the screen; the sizes here
+       are already chosen for one. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+/* Wording that depends on the pointer: "drop" means nothing to a finger. */
+.for-touch {
+    display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+    .for-mouse {
+        display: none;
+    }
+
+    .for-touch {
+        display: inline;
+    }
+}
+
 body {
     background: var(--bg-primary);
     font-family: var(--font-sans);
@@ -1034,12 +1056,51 @@ details[open].panel > summary h2::after {
         display: none;
     }
 
-    .page-tab {
-        padding: 12px var(--space-sm);
-        gap: var(--space-xs);
-        letter-spacing: 0.5px;
+    .page-tabs .page-tab {
+        padding: 12px var(--space-xs);
+        letter-spacing: 0;
+        font-size: 0.85em;
+        /* Sized by its words, so the long label does not wrap while the short
+           ones sit in spare room. */
+        flex: 1 1 auto;
+        white-space: nowrap;
     }
 
+    /* The icons repeat the words and cost the row the width they need. */
+    .page-tabs .page-tab i {
+        display: none;
+    }
+
+    /* The tool starts below the banner, so on a phone the banner is short
+       enough to leave both ways of picking a tune on the first screen. */
+    .site-header-content {
+        padding: var(--space-md);
+    }
+
+    .site-header-badge {
+        margin-bottom: var(--space-sm);
+    }
+
+    .site-header-version,
+    .site-header-subtitle {
+        margin-top: var(--space-sm);
+    }
+
+    .site-header-logo--tall {
+        max-height: 84px;
+    }
+
+    .upload-container {
+        padding: var(--space-md);
+    }
+
+    .upload-section {
+        padding: var(--space-md);
+    }
+
+    .upload-icon {
+        margin-bottom: var(--space-xs);
+    }
 
     .site-header-logo--wide {
         display: none;
@@ -1050,12 +1111,12 @@ details[open].panel > summary h2::after {
     }
 
     .site-header-badge {
-        font-size: 0.75em;
+        font-size: 0.8em;
         letter-spacing: 2px;
     }
 
     .site-header-subtitle {
-        font-size: 0.85rem;
+        font-size: 0.95rem;
     }
 
     .bar-style-container {
