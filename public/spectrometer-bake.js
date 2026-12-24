@@ -33,8 +33,9 @@ import {
     F_MIN, F_MAX, FIT_MIN, FIT_MAX, FIT_MIN_OCTAVES,
     fft, computeBands, barValue, analysisSources, computeFineBands, createFineStore, fitRange, deriveBars,
     createRowStore, asRowStore, bandRefs, createFftAnalyzer, whitenQuantize, whitenRows,
-    computeRowStore, computeTargets, outputStore,
+    computeRowStore, computeTargets, outputStore, barHeightGrid, BAR_SPILL,
 } from './bake-dsp.js';
+import { streamFrames, fitKeyframes, refineSegment } from './keyframe-fit.js';
 import { detectLoop, resolveKeyframes } from './loop-detect.js';
 
 // DEFAULTS under the caller's options, leaving out any the caller passed as
@@ -67,7 +68,9 @@ const DEFAULTS = {
     // divisors of numBars are valid; listed largest (best) first.
     segmentChoices: [5, 4, 2, 1],
     budgetBytes: 28672,   // RAM cap: fixed codebook (256*numBars) + index (segments bytes/keyframe)
-    kmeansIters: 30,
+    kmeansIters: 10,      // k-means passes over the fitted keyframes, then
+    refineIters: 8,       // passes of the joint fit against every frame (keyframe-fit.js)
+    barSpill: BAR_SPILL,  // how far a bar spreads onto its neighbours (bake-dsp.js)
     seed: 0x9e3779b9,
     // Height grid the codebook is stored on. The codebook is 10 KB of VQ centroids
     // and is the least compressible part of an export - TSCrunch actually EXPANDS
@@ -304,14 +307,21 @@ export function analyzeRows(rows, options = {}) {
     };
 }
 
-// Back half of the bake: quantize the per-frame targets to keyframes, resolve the
-// loop (or fade-off), vector-quantize, and pack. Returns { codebook, indices,
+// Back half of the bake: resolve the loop (or fade-off), fit keyframes to the
+// per-frame heights, vector-quantize, and pack. Returns { codebook, indices,
 // numBars, maxHeight, K, keyframeHz, numKeyframes, loopStart, looped, fadedOut,
 // truncated, totalBytes, reconstruct() }.
 async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
     const range = outputStore(store, o);
-    const { kf, nk, step, loopStart, lastKeyframeFrames, looped, fadedOut, truncated, forcedLoop, analyzedKeyframes } =
-        resolveKeyframes(store, o, range.out);
+    const { nk, step, loopStart, musicKeyframes, lastKeyframeFrames, looped, fadedOut, truncated, forcedLoop,
+        analyzedKeyframes } = resolveKeyframes(store, o);
+
+    // The heights every raster frame of the stream should show (dark past the end
+    // of the music), and the keyframes whose walk comes closest to them.
+    const stream = streamFrames(nk, step, loopStart, lastKeyframeFrames);
+    const target = new Uint8Array(stream.frames * o.numBars);
+    target.set(barHeightGrid(range.out, o.maxHeight, Math.min(stream.frames, musicKeyframes * step), o.barSpill));
+    const kf = fitKeyframes(target, o.numBars, stream, o.maxHeight);
 
     // --- Split (product) vector quantization -------------------------------
     // Split the numBars-wide column into `SEG` groups of `segW` bars and quantize
@@ -349,11 +359,15 @@ async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
         ? (v) => Math.min(o.maxHeight, Math.round(v / cbStep) * cbStep)
         : null;
     const sub = new Uint8Array(nk * segW);
+    const subTarget = new Uint8Array(stream.frames * segW);
     for (let s = 0; s < SEG; s++) {
         for (let k = 0; k < nk; k++)               // gather this segment's bars, nk x segW
             for (let b = 0; b < segW; b++) sub[k * segW + b] = kf[k * o.numBars + s * segW + b];
-        const r = await kmeans(sub, nk, segW, SEGK, o.kmeansIters, o.seed + s * 0x9e37,
-            async (f) => { prog('Compressing', (s + f) / SEG); await microYield(); }, snap);
+        for (let t = 0; t < stream.frames; t++)
+            for (let b = 0; b < segW; b++) subTarget[t * segW + b] = target[t * o.numBars + s * segW + b];
+        const tick = (from) => async (f) => { prog('Compressing', (s + from + f / 2) / SEG); await microYield(); };
+        const seeded = await kmeans(sub, nk, segW, SEGK, o.kmeansIters, o.seed + s * 0x9e37, tick(0), snap);
+        const r = await refineSegment(subTarget, segW, stream, seeded, SEGK, o.maxHeight, o.refineIters, tick(0.5), snap);
         // Transpose r.codebook (entry-major [e*segW + lb]) into bar-major pages.
         for (let lb = 0; lb < segW; lb++) {
             const page = (s * segW + lb) * SEGK;   // global bar (s*segW+lb) -> its 256-byte page

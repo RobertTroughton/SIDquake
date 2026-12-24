@@ -234,25 +234,25 @@ export function detectLoop(kf, nk, numBars, maxHeight, keyframeHz = 25, minLoopS
 // loop (trim to intro+one cycle) or the fade-off (cap + trailing zeros to loop on).
 // Both the full bake and the lightweight analysis (analyzeRows) run this - the loop /
 // length figures the UI shows must match what an export actually stores. Returns
-// { kf, nk, step, loopStart, looped, fadedOut, truncated, analyzedKeyframes }.
+// { nk, step, loopStart, musicKeyframes, looped, fadedOut, truncated,
+// analyzedKeyframes }: the stream holds nk keyframes, of which the first
+// musicKeyframes carry bars and the rest are dark.
 //
-// `out`, when given, is the row store the STORED bars come from (the per-song
-// range derived by outputStore); every decision - the loop, where the music
-// ends, whether it was cut - is still made on `store`, the fixed grid the
-// analysis measured on, so fitting the range can never move a tune's loop or
-// length away from what the UI showed. Both stores hold the same frames.
-export function resolveKeyframes(store, o, out = store) {
+// Every decision - the loop, where the music ends, whether it was cut - is made
+// on `store`, the fixed grid the analysis measured on, whatever grid the stored
+// bars come from (outputStore), so fitting the range can never move a tune's
+// loop or length away from what the UI showed.
+export function resolveKeyframes(store, o) {
     const nframes = store.count;
     // decimate frameHz -> keyframeHz, whiten and quantize to 0..maxHeight
     const step = Math.max(1, Math.round(o.frameHz / o.keyframeHz));
     let nk = Math.floor(nframes / step);
-    let kf = whitenQuantize(out, o.maxHeight, step, nk);
-    // The fixed grid at keyframe rate, for the fade decisions below.
-    const kfD = out === store ? kf : whitenQuantize(store, o.maxHeight, step, nk);
+    const kf = whitenQuantize(store, o.maxHeight, step, nk);
 
     // Trim redundant loop repeats: store intro + one cycle, wrap to loopStart.
     const analyzedKeyframes = nk;   // keyframes analysed before any loop trim
     let loopStart = 0;
+    let musicKeyframes = nk;
     let lastKeyframeFrames = step;  // raster frames the stream's last keyframe lasts on the C64
     let fadedOut = false;
     let truncated = false;          // still playing where the stream had to stop
@@ -289,7 +289,7 @@ export function resolveKeyframes(store, o, out = store) {
         const periodK = Math.max(1, Math.ceil(P / step));
         if (loopStart + periodK <= nk) lastKeyframeFrames = P - (periodK - 1) * step;
         nk = Math.min(nk, loopStart + periodK);
-        kf = kf.subarray(0, nk * o.numBars);
+        musicKeyframes = nk;
     } else {
         const NB = o.numBars;
         const silent = o.maxHeight * NB * 0.02;   // near-zero total column energy
@@ -304,7 +304,7 @@ export function resolveKeyframes(store, o, out = store) {
         let musicEnd = lastKf;
         while (musicEnd > 0) {
             let e = 0; const off = (musicEnd - 1) * NB;
-            for (let b = 0; b < NB; b++) e += kfD[off + b];
+            for (let b = 0; b < NB; b++) e += kf[off + b];
             if (e > silent) break;
             musicEnd--;
         }
@@ -322,9 +322,7 @@ export function resolveKeyframes(store, o, out = store) {
         forcedLoop = !!o.forceLoop && musicEnd > 0 && !truncated;
         const HOLD = forcedLoop ? Math.max(8, Math.round(o.keyframeHz)) : 8;
         nk = musicEnd + HOLD;
-        const faded = new Uint8Array(nk * NB);     // keyframes past musicEnd stay zero
-        faded.set(kf.subarray(0, musicEnd * NB));
-        kf = faded;
+        musicKeyframes = musicEnd;                 // keyframes past musicEnd stay zero
         loopStart = forcedLoop ? 0 : musicEnd;     // forced: restart at the top; else fade off
         fadedOut = !truncated;
         // Frame-exact end of the music, found on the frame grid rather than by
@@ -338,7 +336,7 @@ export function resolveKeyframes(store, o, out = store) {
         }
     }
     return {
-        kf, nk, step, loopStart, lastKeyframeFrames, looped: !!loop, fadedOut, truncated, forcedLoop, analyzedKeyframes,
+        nk, step, loopStart, musicKeyframes, lastKeyframeFrames, looped: !!loop, fadedOut, truncated, forcedLoop, analyzedKeyframes,
         loopStartFrames, loopEndFrames, musicEndFrames,
     };
 }
