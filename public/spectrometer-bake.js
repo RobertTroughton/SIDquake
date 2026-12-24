@@ -319,9 +319,9 @@ export function analyzeRows(rows, options = {}) {
 // keep whichever shows bars nearer the tune's. Returns encodeStream's result,
 // with every split tried and its error in `tried`.
 async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
-    const range = outputStore(store, o);
     const step = Math.max(1, Math.round(o.frameHz / o.keyframeHz));
-    const { nk } = resolveKeyframes(store, o);
+    const { nk, fadedOut, musicEndFrames } = resolveKeyframes(store, o);
+    const range = outputStore(store, o, fadedOut && musicEndFrames ? musicEndFrames : undefined);
     const segments = chooseSegments(o, nk);
     const plans = [{ step, segments }];
     const finer = o.autoRate ? Math.min(step, REUSE_STEP) : step;
@@ -381,7 +381,7 @@ async function encodeStream(store, range, o, plan, analyzedSeconds, hitCap, prog
     // of the music), and the keyframes whose walk comes closest to them.
     const stream = streamFrames(nk, step, loopStart, lastKeyframeFrames);
     const target = new Uint8Array(stream.frames * o.numBars);
-    target.set(barHeightGrid(range.out, o.maxHeight, Math.min(stream.frames, musicKeyframes * step), o.barSpill));
+    target.set(barHeightGrid(range.out, o.maxHeight, Math.min(stream.frames, musicKeyframes * step, range.out.count), o.barSpill));
     const kf = fitKeyframes(target, o.numBars, stream, o.maxHeight);
 
     // --- Split (product) vector quantization -------------------------------

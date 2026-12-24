@@ -129,6 +129,34 @@ function analyse(bake, rows, outputMaxSeconds, extra = {}) {
         }
     }
 
+    // --- the silence after a tune is not part of its level ------------------
+    // Bars are scaled to how loud each band gets over the tune. A long silent
+    // tail must not count towards that, or the music towers over it and every
+    // bar stands at full height.
+    const { createFineStore, computeFineBands, analysisSources } = bake._internals;
+    const bars = async (silentSeconds, fine) => {
+        const rows = bake._internals.asRowStore(makeRows(20, silentSeconds), NUM_BARS);
+        if (fine) {
+            const bands = computeFineBands(44100), rng = makeRng(3);
+            const spectra = analysisSources(44100).map(() => new Uint8Array(2048));
+            rows.fine = createFineStore(bands);
+            for (let f = 0; f < rows.count; f++) {
+                for (const s of spectra) for (let i = 0; i < s.length; i += 16) s.fill(f < 20 * FRAME_HZ ? 60 + 190 * rng() : 0, i, i + 16);
+                rows.fine.push(spectra);
+            }
+        }
+        const r = await bake.bakeRows(rows, { frameHz: FRAME_HZ, framesPerKeyframe: FPK });
+        const n = r.loopStart * NUM_BARS;
+        return { mean: r.reconstruct().subarray(0, n).reduce((x, v) => x + v, 0) / n, r };
+    };
+    for (const fine of [false, true]) {
+        const [short, long] = await Promise.all([bars(1, fine), bars(300, fine)]);
+        check(short.r.fadedOut && long.r.fadedOut && short.r.rangeFitted === fine && Math.abs(long.mean - short.mean) < 1
+            && long.r.fMin === short.r.fMin && long.r.fMax === short.r.fMax,
+            `${fine ? 'fitted' : 'fixed'} bars are as high however long the silence after them`,
+            `mean height ${short.mean.toFixed(1)} after 1 s, ${long.mean.toFixed(1)} after 300 s`);
+    }
+
     // --- an option passed as undefined is an option left out ---------------
     // The bake core forwards its caller's options field by field, so a caller
     // that leaves maxHeight out hands analyzeRows maxHeight: undefined - which

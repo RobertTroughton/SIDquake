@@ -716,10 +716,33 @@ export async function computeTargets(pcm, sampleRate, numBars, frameHz, onTick, 
     return { targets: whitenRows(store, numBars), nframes: store.count };
 }
 
+// The first `frames` rows of a row store, and of its fine grid, as a store of
+// their own: levels read from it know nothing of what came after.
+function firstRows(store, frames) {
+    const cut = createRowStore(store.numBars);
+    for (let k = 0; k < frames; k++) cut.push(store.data.subarray(k * store.numBars, (k + 1) * store.numBars));
+    if (store.fine) {
+        const nb = store.fine.bands.count, data = store.fine.data;
+        cut.fine = createFineStore(store.fine.bands);
+        cut.fine.data = data.subarray(0, frames * nb * 2);
+        cut.fine.count = frames;
+        for (let k = 0; k < frames; k++)
+            for (let s = 0; s < nb; s++) {
+                const at = (k * nb + s) * 2;
+                const bucket = (barValue(data[at], data[at + 1], 0) * FINE_HIST_BUCKETS) | 0;
+                cut.fine.hist[s * FINE_HIST_BUCKETS + Math.min(bucket, FINE_HIST_BUCKETS - 1)]++;
+            }
+    }
+    return cut;
+}
+
 // The row store the stored bars are taken from: the fixed grid itself, or -
 // when the analyser kept the fine grid and the bake asks for it - a 40-bar
-// grid over the span the tune actually uses. Returns { out, fMin, fMax, fitted }.
-export function outputStore(store, o) {
+// grid over the span the tune actually uses. Only the first `frames` rows count
+// towards the span and the levels, so a tune that ends is not measured against
+// the silence after it. Returns { out, fMin, fMax, fitted }.
+export function outputStore(store, o, frames = store.count) {
+    if (frames < store.count) store = firstRows(store, frames);
     if (o.fitRange && store.fine) {
         const r = fitRange(store.fine, o.fMin, o.fMax);
         return { out: deriveBars(store.fine, o.numBars, r.fMin, r.fMax), fMin: r.fMin, fMax: r.fMax, fitted: r.fitted };

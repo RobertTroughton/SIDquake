@@ -177,6 +177,11 @@ to 4,600; sharper bars move further and change colour more often, which gives a
 few hundred of that back. `scripts/capture-prg-frames.js` captures two exports at the same
 keyframe in VICE for comparing by eye.
 
+Levels and span are read from the music alone: for a tune that ends, the frames
+after its last sound are left out (`outputStore`'s `frames`). Counted in, a long
+silence pulls the 96th percentile down to nothing and every bar stands at full
+height. `scripts/test-song-end.js` covers it.
+
 ### Keyframes and interpolation
 
 Keyframes are stored at 50, 25 or 16.66 Hz (one per 1/2/3 raster frames,

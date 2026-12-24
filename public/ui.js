@@ -6140,10 +6140,11 @@ class UIController {
             // selected song rather than the file's start song when song 1 is
             // picked, and no longer mistakes a long silence inside a loop for the
             // tune's end; v5 stores a loop as whole keyframes plus a shortened
-            // last one (lastKeyframeFrames). Older entries answer a different
+            // last one (lastKeyframeFrames); v6 stops on silence that sits on
+            // a constant level and plays through a pause of up to 15 s. Older entries answer a different
             // question, so they must not be read back. ANALYSIS_VERSION moves
             // with the loop detection and the pre-pass themselves.
-            return `${base}|${o.numBars}x${o.maxHeight}|${o.outputMaxSeconds || 0}|v5|a${ANALYSIS_VERSION}`;
+            return `${base}|${o.numBars}x${o.maxHeight}|${o.outputMaxSeconds || 0}|v6|a${ANALYSIS_VERSION}`;
         } catch (e) {
             return null;   // no key, no cache - the scan still runs
         }

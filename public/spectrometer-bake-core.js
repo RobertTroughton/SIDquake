@@ -123,9 +123,9 @@ export function loopConfirmSeconds(loopStartSeconds, period, firstSeen) {
 const INT16_SCALE = 32768;
 
 // Shortest render we'll accept before calling an engine's attempt at a tune a
-// failure. The silence stop needs 10 s of quiet on top of whatever played, so a
+// failure. The silence stop needs 15 s of quiet on top of whatever played, so a
 // render that ends this early made essentially no music at all.
-const DEAD_RENDER_SECONDS = 15;
+const DEAD_RENDER_SECONDS = 20;
 
 // Render the tune through the chosen SID engine (far faster than realtime), feeding
 // each chunk into an incremental FFT/bake session. Polls for a confident loop and
@@ -217,20 +217,22 @@ async function renderAndAnalyze(sidBytes, loadEngine, options = {}) {
     const checkInterval = (renderedSamples) =>
         Math.min(CHECK_MAX, Math.max(CHECK_MIN, Math.floor(renderedSamples / 8)));
     let pending = null;                 // { period, firstSeen } of the standing candidate
-    // A tune that runs into ~10 s of unbroken digital silence has ended - stop the
+    // A tune that runs into ~15 s of unbroken silence has ended - stop the
     // render there (the fade-off path then trims the dead tail and wraps the timer
     // at the last musical frame, so the on-screen clock sticks instead of ticking
     // on into nothing). We only start counting once real audio has been heard, so a
     // few silent seconds of intro can never trip it.
-    const SILENCE_LEVEL = 0.004;                // |sample| under this ~= silence (~-48 dB)
-    const SILENCE_STOP = Math.floor(sampleRate * 10);
+    // The swing is measured around the chunk's own middle: a SID can hold a constant
+    // level after its last note, which is inaudible but not zero.
+    const SILENCE_LEVEL = 0.006;                // a swing under this ~= silence (~-44 dB)
+    const SILENCE_STOP = Math.floor(sampleRate * 15);   // tunes in SID/ pause for up to 12 s and play on
     // A tune that has not made a sound YET is a different case from one that has
     // stopped. Without a stop of its own, a render silent from the first sample
     // would burn the whole scan budget, never count as a dead render, and never
     // reach the libsidplayfp rescue. Its threshold is more patient - a tune really
     // can open with a long quiet passage, and if one is cut short the rescue
     // re-scans it on the accurate engine anyway.
-    const NEVER_SOUNDED_STOP = SILENCE_STOP * 2;
+    const NEVER_SOUNDED_STOP = Math.floor(sampleRate * 20);
     let rendered = 0, sinceYield = 0, sinceCheck = 0, foundLoop = false;
     let silentRun = 0, sawSignal = false, stoppedOnSilence = false;
     // The Int16 view onto the engine's output buffer is re-derived only when the WASM
@@ -247,13 +249,14 @@ async function renderAndAnalyze(sidBytes, loadEngine, options = {}) {
                 viewBuffer = module.HEAPU8.buffer;
                 view = new Int16Array(viewBuffer, bufPtr, CHUNK);
             }
-            let peak = 0;
+            let low = 1, high = -1;
             for (let i = 0; i < got; i++) {
                 const s = view[i] / INT16_SCALE;
                 chunk[i] = s;
-                const a = s < 0 ? -s : s;
-                if (a > peak) peak = a;
+                if (s < low) low = s;
+                if (s > high) high = s;
             }
+            const peak = (high - low) / 2;
             session.feed(chunk.subarray(0, got));
             rendered += got;
             // extra.news marks a progress event that says what the scan FOUND

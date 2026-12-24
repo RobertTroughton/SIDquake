@@ -42,7 +42,7 @@ function makeSid(seed, title = 'a title') {
 
 // An engine that plays a short repeating phrase, so the loop detector settles
 // quickly and a render is cheap. Every call is counted.
-function stubEngine(counter) {
+function stubEngine(counter, sample = (t) => Math.round(Math.sin((t % (44100 * 2)) * 0.01) * 12000)) {
     const HEAP_BYTES = 1 << 20;
     const heap = new ArrayBuffer(HEAP_BYTES);
     const HEAPU8 = new Uint8Array(heap);
@@ -57,11 +57,8 @@ function stubEngine(counter) {
         audio_cleanup: () => {},
         audio_generate: (ptr, n) => {
             const view = new Int16Array(heap, ptr, n);
-            // 2 seconds of audio that repeats exactly: an unambiguous loop.
-            for (let i = 0; i < n; i++) {
-                const t = (pos + i) % (44100 * 2);
-                view[i] = Math.round(Math.sin(t * 0.01) * 12000);
-            }
+            // By default 2 seconds of audio that repeats exactly: an unambiguous loop.
+            for (let i = 0; i < n; i++) view[i] = sample(pos + i);
             pos += n;
             return n;
         },
@@ -125,6 +122,22 @@ function stubEngine(counter) {
     await run(a);
     check(counter.renders > pushed, 'and the cache is bounded, not unlimited',
         `${counter.renders - pushed} render(s)`);
+
+    // --- a tune that has ended stops the scan --------------------------------
+    // The SID holds a constant level after its last note, which is no sound but
+    // sits above the silence threshold.
+    {
+        const held = stubEngine({ renders: 0 }, (t) => (t < 44100 * 12
+            ? Math.round(Math.sin(t * 0.01 + t * t * 1e-8) * 12000 * (1 - t / (44100 * 13))) : 110 + (t % 50)));
+        const r = await createBakeCore(async () => held).analyze(makeSid(40), { maxSeconds: 120, numBars: 40, engine: 'fp' });
+        check(r.fadedOut && r.analyzedSeconds < 40 && !r.cappedAtMaxSeconds, 'silence on a constant level ends the scan',
+            `scanned ${r.analyzedSeconds.toFixed(0)} s of 120, length ${r.lengthSeconds.toFixed(1)} s`);
+        // Tunes do pause for ten seconds and more, then play on.
+        const paused = stubEngine({ renders: 0 }, (t) => (t < 44100 * 12 || (t > 44100 * 24 && t < 44100 * 40)
+            ? Math.round(Math.sin(t * 0.01 + t * t * 1e-8) * 12000) : 0));
+        const p = await createBakeCore(async () => paused).analyze(makeSid(41), { maxSeconds: 120, numBars: 40, engine: 'fp' });
+        check(p.fadedOut && Math.abs(p.lengthSeconds - 40) < 1, 'a 12 s pause does not end it', `length ${p.lengthSeconds.toFixed(1)} s of 40`);
+    }
 
     // --- both bake paths hand back the same fields --------------------------
     // The worker and the page fallback each trim the baker's result to what the
