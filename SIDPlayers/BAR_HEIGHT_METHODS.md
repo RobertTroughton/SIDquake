@@ -47,8 +47,8 @@ prints the measured rate against the predicted one for each tune.
 ### How a voice spreads over the bars (live analysis, methods a and b)
 
 The RaistlinBars family runs the ADSR simulation (`SPECTROMETER_ADSR`) with
-`SPECTROMETER_VOLUME`. `SPECTROMETER_HARMONICS` is written and tested but no
-player defines it: measured in VICE (frame-profile.js, RaistlinBars realtime,
+`SPECTROMETER_ENVELOPE_CURVE` and `SPECTROMETER_VOLUME`.
+`SPECTROMETER_HARMONICS` is written and tested but no player defines it: measured in VICE (frame-profile.js, RaistlinBars realtime,
 height mode), it added 500-700 analysis cycles a frame and about 300 in
 `UpdateBars` on busy tunes, and dropping it took JCH-Crystalline from 0.63 to
 0.85 renders a frame. Without it a voice claims its bar and octave ghosts at
@@ -82,15 +82,14 @@ lower. Each addition is its own define:
   It adds 50-200 analysis cycles a frame. No player defines it because the
   difference is hard to see, even side by side on a filter-heavy tune.
 
-- `SPECTROMETER_ENVELOPE_CURVE` (a prototype no shipped player defines): decay
-  and release follow the SID's curve instead of a straight line. The fall
-  starts at the attack speed of the same nibble and halves as the envelope
-  passes 93, 54, 26, 14 and 6 (of 255), read from the attack table. Without it
+- `SPECTROMETER_ENVELOPE_CURVE`: decay and release follow the SID's curve
+  instead of a straight line. The fall starts at the attack speed of the same
+  nibble and halves as the envelope passes 93, 54, 26, 14 and 6 (of 255), read from the attack table. Without it
   a note falls at a constant rate from `releaseRateLo/Hi`, whose times are set
   by hand and run from 1 to 70 frames. The curve drops loud notes sooner and
   lets slow ones ring for as long as the chip does. The lowest sustain height
   (a sixth of a bar) still holds while the gate is on. It adds about 70-80
-  analysis cycles a frame and assembles in all four RaistlinBars players.
+  analysis cycles a frame.
 
 `scripts/test-spectrum-harmonics.js` checks all four, and the octave ghosts, on
 the assembled code.
