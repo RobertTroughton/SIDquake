@@ -55,7 +55,8 @@ The rest:
   (`INC/barrender.asm`), assembled and run in the 6510 emulator on random bar
   heights: both screens match a full redraw, colour RAM matches the colour
   table, and no colour is written while the beam is in the spectrum
-  (`--cycles` prints the cost).
+  (`--cycles` prints the cost). It also runs the `BAR_PEAK_CAPS` builds
+  against a model of the caps.
 - `scripts/test-bar-motion.js`: `UpdateBars` in the same players, every height
   against every target (`--cycles` prints the cost).
 - `scripts/test-resid-engine.js`: the reSID engine the fast song-length scan
@@ -154,6 +155,10 @@ band and hides anything that goes wrong at its bottom edge.
   cycles and the raster line it ended on, plus the IRQ's share of the frame.
   `--asm`/`--define` must match the build the export used (default
   RaistlinBars, realtime); make the export with `scripts/export-prg.js`.
+- `scripts/capture-frames.js <export.prg> <outdir> [--asm=..] [--define=..] [--from=5000] [--shots=200] [--step=2]`
+  to compare two builds of a bar player by eye: screenshots of the same music
+  frames of each export in VICE, ready for a side-by-side GIF (the `ffmpeg`
+  line is in its header).
 - `scripts/calibrate-frame-budget.js [--configs=..] [--tunes=..] [--work=dir] [--jobs=2]`
   after changing a live bar player's interrupt or redraw cost: profiles every
   bar player, method and envelope setting on a set of tunes from `SID/` (an

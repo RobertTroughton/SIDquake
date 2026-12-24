@@ -72,8 +72,17 @@ lower. Each addition is its own define:
   analyse build's mirror only sees play-time writes and many tunes set the
   volume once in init.
 
-`scripts/test-spectrum-harmonics.js` checks both, and the octave ghosts, on the
-assembled code.
+- `SPECTROMETER_FILTER` (no shipped player defines it; octave ghosts only, not
+  `SPECTROMETER_HARMONICS`): a voice routed through the filter in `$D417` loses
+  a quarter of a full bar per octave past the cutoff, above it for low-pass,
+  below it for high-pass, both sides for band-pass. No mode, or low- and
+  high-pass together, has no slope. Resonance is not modelled. The cutoff comes
+  from `$D416` alone; the 8580 curve is linear, and the 6581 one is a rough
+  curve that has not been checked against a chip. The slope is chosen by eye.
+  It adds 50-200 analysis cycles a frame.
+
+`scripts/test-spectrum-harmonics.js` checks all three, and the octave ghosts, on
+the assembled code.
 Measured there for three gated voices at volume 12, one analysis call costs
 about 1,300 cycles with octave ghosts and 1,900 (triangle) to 3,100 (noise)
 with both additions.

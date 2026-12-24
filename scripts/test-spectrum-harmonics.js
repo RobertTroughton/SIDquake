@@ -17,6 +17,10 @@
 //              never read non-zero is shown at full scale; a falling volume is
 //              followed one step every four frames.
 //
+//   filter     with SPECTROMETER_FILTER, a voice routed through the filter
+//              loses a quarter of a full bar per octave past the cutoff, on the
+//              side(s) the mode cuts; other voices and modes are left alone.
+//
 // Usage: node scripts/test-spectrum-harmonics.js
 // Requires java (KickAss) and public/sidquake.wasm. Exits non-zero on failure.
 
@@ -189,6 +193,47 @@ async function main() {
         const want = ghosts(b, level, first);
         check(b >= 0 && got.every((v, i) => v === want[i]), name,
             `got  ${got.join(',')}\n       want ${want.join(',')}`);
+    }
+    console.log('filter');
+    bin = assemble(['NO_HARMONICS', 'SPECTROMETER_FILTER']);
+    // One sawtooth (voice 0-2) with $D415-$D418 set; the claims of the frame.
+    const filtered = ({ v = 0, cutoff, route, mode, model = 1, wave = 0x20 }) => {
+        fresh();
+        write(0x07ca, [model]);   // SIDModel: 1 = 8580
+        const r = new Uint8Array(25);
+        r.set(note(wave), v * 7);
+        r[0x16] = cutoff; r[0x17] = 0xf0 | route; r[0x18] = mode | 15;
+        write(mirror(), r);
+        return frame();
+    };
+    const open = filtered({ cutoff: 0, route: 0, mode: 0x10 });
+    const note0 = open.findIndex(v => v > 0);
+    const hz8580 = (c) => 30 + ((c >> 3) * 64 + 32) * 5.8;
+    const barOf = (hz) => Math.min(49, Math.round(Math.log2(hz * 16777216 / 985248 / 256) * BARS_PER_OCTAVE));
+    const rolled = (cut, sides) => open.map((h, b) => {
+        const past = sides === 'low' ? b - cut : sides === 'high' ? cut - b : Math.abs(b - cut);
+        return h && Math.max(0, h - Math.round(Math.max(0, past) * MAX / 20));
+    });
+    const same = (a, b) => a.every((v, i) => v === b[i]);
+    check(same(open, ghosts(note0, MAX, 1)), 'an unrouted voice is left alone at cutoff 0', open.join(','));
+    for (const [name, mode, sides] of [['low-pass', 0x10, 'low'], ['high-pass', 0x40, 'high'], ['band-pass', 0x20, 'band'],
+        ['low+band-pass', 0x30, 'low'], ['high+band-pass', 0x60, 'high']]) {
+        const bad = [];
+        for (let c = 0; c < 256; c += 8) for (let v = 0; v < 3; v++) {
+            const got = filtered({ v, cutoff: c, route: 1 << v, mode });
+            if (!same(got, rolled(barOf(hz8580(c)), sides))) bad.push(`cutoff ${c} voice ${v}: ${got.join(',')}`);
+        }
+        check(!bad.length, `${name}: every cutoff, each voice`, bad[0]);
+    }
+    for (const [name, mode] of [['no mode', 0], ['notch', 0x50]]) {
+        check(same(filtered({ cutoff: 8, route: 1, mode }), open), `${name}: no slope`);
+    }
+    check(same(filtered({ cutoff: 0, route: 6, mode: 0x10 }), open), 'another voice routed: this one is left alone');
+    {
+        const sums = Array.from({ length: 32 }, (_, i) => filtered({ cutoff: i * 8, route: 1, mode: 0x10, model: 0 })
+            .reduce((a, b) => a + b, 0));
+        check(sums[0] < sums[31] && same(filtered({ cutoff: 255, route: 1, mode: 0x10, model: 0 }), open),
+            '6581: closed trims, fully open does not', sums.join(','));
     }
     bin = assemble();
 

@@ -189,6 +189,46 @@ pulseKernel:  .byte hkPulseThin - harmonicTable, hkPulseThin - harmonicTable, hk
 .const volSeen    = $02a8   //; 12 bytes
 #endif
 
+#if SPECTROMETER_FILTER
+//; SID filter (optional: #define SPECTROMETER_FILTER, on top of the octave
+//; ghosts): a voice $D417 routes through the filter loses height on every bar
+//; past the cutoff, FILTER_OCTAVE_LOSS of a full bar per octave, so its ghosts
+//; go first and a closing filter sweeps the voice off the spectrum. One table
+//; read per claim. Low-pass trims above the cutoff, high-pass below, band-pass
+//; both; with neither or both of low- and high-pass there is no slope to draw.
+//; The bar scale is linear, so the slope is chosen by eye, not in dB.
+.const FILTER_OCTAVE_LOSS = 0.25
+.const FILTER_MAX_CUT = 49          //; cutoffs past the last bar still trim nothing below it
+.const FILTER_CENTRE = 50           //; table index of the cutoff's own bar
+.const FILTER_TABLE_SIZE = FILTER_CENTRE + NUM_FREQUENCY_BARS
+
+.function filterLoss(bars) {
+	.return bars <= 0 ? 0 : min(MAX_BAR_HEIGHT, round(bars * MAX_BAR_HEIGHT * FILTER_OCTAVE_LOSS * 8 / NUM_FREQUENCY_BARS))
+}
+//; Height lost, indexed by bar - cutoff bar + FILTER_CENTRE. The low-pass
+//; table's first 40 entries are 0: unfiltered voices read those.
+filterLossLow:	.fill FILTER_TABLE_SIZE, filterLoss(i - FILTER_CENTRE)
+filterLossHigh:	.fill FILTER_TABLE_SIZE, filterLoss(FILTER_CENTRE - i)
+filterLossBand:	.fill FILTER_TABLE_SIZE, filterLoss(abs(i - FILTER_CENTRE))
+
+//; $D418 bits 4-6 (low, band, high) to a table; 0 = no slope. Low- or
+//; high-pass with band-pass still falls off on one side only.
+filterModeLo:	.byte 0, <filterLossLow, <filterLossBand, <filterLossLow, <filterLossHigh, 0, <filterLossHigh, 0
+filterModeHi:	.byte 0, >filterLossLow, >filterLossBand, >filterLossLow, >filterLossHigh, 0, >filterLossHigh, 0
+
+//; Cutoff ($D416 >> 3) to its bar, for each SIDModel. The bars are log-spaced
+//; from SID frequency $0100. The 8580 is close to linear at 5.8 Hz a step; the
+//; 6581 varies a lot from chip to chip: these are rough figures for one.
+.function hzToCutoffBar(hz) {
+	.return max(0, min(FILTER_MAX_CUT, round(log(hz * 16777216 / 985248 / 256) / log(2) * NUM_FREQUENCY_BARS / 8)))
+}
+.var cutoff6581 = List().add(220, 225, 235, 245, 260, 290, 330, 390, 510, 690, 980, 1400, 1950, 2750, 3750, 5000)
+.eval cutoff6581.add(4800, 6000, 7200, 8600, 9900, 11100, 12500, 14000, 15000, 16000, 16500, 17000, 17200, 17500, 17800, 18000)
+cutoffBar:
+	.fill 32, hzToCutoffBar(cutoff6581.get(i))
+	.fill 32, hzToCutoffBar(30 + (i * 64 + 32) * 5.8)
+#endif
+
 #endif
 
 //; =============================================================================
@@ -283,6 +323,9 @@ AnalyzeSIDChip:
 #if SPECTROMETER_ADSR && SPECTROMETER_VOLUME
     jsr VolumeFollow
 #endif
+#if SPECTROMETER_ADSR && SPECTROMETER_FILTER
+    jsr ReadFilter
+#endif
     // Analyze voice 0
     jsr AnalyzeSingleVoice
 
@@ -317,6 +360,18 @@ AnalyzeSIDChip:
 #if SPECTROMETER_ADSR
 
 AnalyzeSingleVoice:
+#if SPECTROMETER_FILTER
+    //; Voices come in $D417's bit order: this one's loss table for its claims.
+    lda #<filterLossLow
+    ldx #>filterLossLow
+    lsr filterRoute
+    bcc !unfiltered+
+    lda filterTabLo
+    ldx filterTabHi
+!unfiltered:
+    sta filterClaim + 1
+    stx filterClaim + 2
+#endif
     //; Voice is audibly active only when GATE is set, TEST is clear (TEST
     //; halts the oscillator; hard restart parks voices that way) and a
     //; waveform is selected - wave %0000 outputs silence even though the
@@ -791,6 +846,13 @@ volReady: .byte 0
 //; Preserves A and X so callers can chain ghosts.
 ClaimBarAtLevel:
     sta zpTempByte
+#if SPECTROMETER_FILTER
+    sec
+filterClaim:
+    sbc filterLossLow, x
+    beq !silent+                //; nothing left: the bar keeps its colour
+    bcc !silent+
+#endif
     clc
     adc targetBarHeights, x
     bcs !clamp+
@@ -802,8 +864,60 @@ ClaimBarAtLevel:
     sta targetBarHeights, x
     lda waveFamilyCur
     sta barWaveMap, x
+#if SPECTROMETER_FILTER
+!silent:
+#endif
     lda zpTempByte
     rts
+
+#if SPECTROMETER_FILTER
+//; Once per chip, zpRegPtr at the chip's mirror: which voices are filtered and
+//; the loss table for its mode and cutoff.
+ReadFilter:
+    ldy #$17
+    lda (zpRegPtr), y
+    and #$07
+    sta filterRoute
+    beq !done+
+    iny
+    lda (zpRegPtr), y           //; $D418: mode
+    lsr
+    lsr
+    lsr
+    lsr
+    and #$07
+    tax
+    lda filterModeHi, x
+    beq !flat+
+    ldy #$16
+    lda (zpRegPtr), y           //; $D416: cutoff, high 8 bits
+    lsr
+    lsr
+    lsr
+    ldy SIDModel
+    beq !old+
+    ora #$20
+!old:
+    tay
+    sec                         //; table + FILTER_CENTRE - cutoff bar: indexing it
+    lda #FILTER_CENTRE          //; by bar lands on the bar's distance from it
+    sbc cutoffBar, y
+    clc
+    adc filterModeLo, x
+    sta filterTabLo
+    lda filterModeHi, x
+    adc #$00
+    sta filterTabHi
+!done:
+    rts
+!flat:
+    sta filterRoute             //; A = 0
+    rts
+
+filterRoute: .byte 0
+filterTabLo: .byte 0
+filterTabHi: .byte 0
+#endif
 
 #else
 
