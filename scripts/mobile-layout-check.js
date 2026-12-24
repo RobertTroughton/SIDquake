@@ -22,7 +22,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', 'public');
 const SID = path.join(__dirname, '..', 'SID', 'SteelStinsen-DangerDawg.sid');
-const PHONES = [{ w: 360, h: 740 }, { w: 412, h: 883 }];
+// The last is what an iPhone has left between the browser's own bars.
+const PHONES = [{ w: 360, h: 740 }, { w: 412, h: 883 }, { w: 390, h: 664 }];
+const SIDEWAYS = { w: 844, h: 390 };
 const DESKTOP = { w: 1280, h: 900 };
 
 const TYPES = {
@@ -96,8 +98,8 @@ async function openPage(browser, base, size) {
     const ctx = await browser.newContext({
         viewport: { width: size.w, height: size.h },
         deviceScaleFactor: 1,
-        isMobile: size.w < 800,
-        hasTouch: size.w < 800
+        isMobile: size !== DESKTOP,
+        hasTouch: size !== DESKTOP
     });
     const page = await ctx.newPage();
     page.on('pageerror', e => check(false, 'page error', e.message));
@@ -131,20 +133,57 @@ async function checkHvsc(page, size) {
     check(m.rowW > 0, label + ': result rows are visible', m.rowW + 'px wide');
     check(m.over.length === 0, label + ': nothing clipped off-screen', m.over.join(', '));
 
-    // Select is the way out of the browser: big, and honest about whether it
-    // will do anything yet.
-    const before = await page.evaluate(() => {
+    // iOS zooms in on a focused field under 16px and stays zoomed, which leaves
+    // the modal wider and taller than the screen.
+    const small = await page.evaluate(() => [...document.querySelectorAll('input, select, textarea')]
+        .filter(e => !/^(checkbox|radio|range|file|hidden)$/.test(e.type))
+        .filter(e => parseFloat(getComputedStyle(e).fontSize) < 16)
+        .map(e => e.id || e.className));
+    check(small.length === 0, label + ': no field is small enough to trigger iOS zoom', small.join(', '));
+    check(await page.evaluate(() => getComputedStyle(document.body).overflowY === 'hidden'),
+        label + ': the page behind does not scroll');
+
+    // Select is the way out of the browser. It appears with a tune to use, at
+    // the top: a browser's own bars can cover the bottom of the page.
+    const readSelect = () => page.evaluate(() => {
         const btn = document.querySelector('#hvscModal .hvsc-choose-btn');
         const r = btn.getBoundingClientRect();
-        return { disabled: btn.disabled, h: Math.round(r.height), w: Math.round(r.width) };
+        const hit = r.width && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return { shown: r.width > 0, hit: !!hit && btn.contains(hit), top: Math.round(r.top),
+            h: Math.round(r.height), w: Math.round(r.width) };
     });
-    check(before.disabled, label + ': Select is inert with nothing chosen');
-    check(before.h >= 44, label + ': Select is thumb-sized', before.w + 'x' + before.h);
+    const before = await readSelect();
+    check(!before.shown, label + ': Select is absent with nothing chosen');
 
     await page.evaluate(() => document.querySelector('#fileList .file-item').click());
     await page.waitForTimeout(500);
-    const after = await page.evaluate(() => document.querySelector('#hvscModal .hvsc-choose-btn').disabled);
-    check(!after, label + ': Select wakes up once a tune is picked');
+    const after = await readSelect();
+    check(after.shown && after.hit, label + ': Select appears once a tune is picked');
+    check(after.h >= 44, label + ': Select is thumb-sized', after.w + 'x' + after.h);
+    check(after.top < 60, label + ': Select is at the top of the screen', 'top ' + after.top);
+
+    // Flagged by hand for the same reason as the desktop check at the end of
+    // this file: a checkout has no HVSC to load the tune from.
+    const listing = await page.evaluate(() => {
+        document.querySelector('#hvscModal .browser-container').classList.add('has-tune');
+        document.getElementById('sidInfoPanel').classList.add('has-info');
+        const list = document.getElementById('fileList').getBoundingClientRect();
+        const rows = [...document.querySelectorAll('#fileList .file-item')].filter(e => {
+            const r = e.getBoundingClientRect();
+            return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
+        }).length;
+        const head = document.querySelector('#hvscModal .panel-header');
+        const body = document.getElementById('sidInfoContent');
+        const folded = body.offsetHeight === 0;
+        head.click();
+        const opened = body.offsetHeight > 0;
+        head.click();
+        return { rows, folded, opened, h: Math.round(list.height),
+            rowH: document.querySelector('#fileList .file-item').offsetHeight };
+    });
+    check(listing.rows >= 3, label + ': the listing survives the player', listing.rows + ' whole rows of ' + listing.rowH + 'px in ' + listing.h + 'px');
+    check((await readSelect()).hit, label + ': Select stays with the player showing');
+    check(listing.folded && listing.opened, label + ': SID info unfolds from its heading');
 
     // Double-tapping a tune takes it, the same as pressing Select.
     await page.evaluate(() => document.querySelector('#fileList .file-item').dispatchEvent(
@@ -198,8 +237,9 @@ async function checkStudio(page, size) {
         () => window.uiController && window.uiController.visualizerConfig
             && !document.querySelector('.visualizer-grid.disabled'),
         null, { timeout: 60000 });
-    await page.evaluate(() => window.studioModal.open());
     await page.waitForTimeout(500);
+    check(await page.evaluate(() => window.studioModal.isOpen),
+        `studio @${size.w}: opens itself for a new tune`);
     // A visualizer with both an image and text options: derives the most tabs.
     await page.evaluate(() => {
         const card = [...document.querySelectorAll('.visualizer-card')]
@@ -230,7 +270,7 @@ async function checkStudio(page, size) {
     check(await page.evaluate(() => getComputedStyle(document.querySelector('.studio-rail')).display === 'none'),
         `studio @${size.w}: the tab rail stays out of the way`);
 
-    // Rewind to the first panel, then walk forward with the footer's Next
+    // Rewind to the first panel, then walk forward with the Next
     // button alone — with no rail, that is the only way through.
     while (await page.evaluate(() => {
         const btn = document.querySelector('.studio-nav-btn.prev');
@@ -252,7 +292,15 @@ async function checkStudio(page, size) {
             const close = document.querySelector('.studio-close').getBoundingClientRect();
             const atClose = document.elementFromPoint(
                 Math.round(close.x + close.width / 2), Math.round(close.y + close.height / 2));
+            const genBtn = document.getElementById('exportPRGButton');
+            const gen = genBtn.getBoundingClientRect();
+            const atGen = document.elementFromPoint(gen.x + gen.width / 2, gen.y + gen.height / 2);
+            const nav = document.getElementById('studioNavBtns').getBoundingClientRect();
+            const panels = document.getElementById('studioPanels').getBoundingClientRect();
             return {
+                navClear: nav.bottom <= panels.top + 1 && nav.top >= close.bottom - 1,
+                generateClear: gen.height >= 44 && gen.bottom <= panels.top + 1
+                    && !!atGen && genBtn.contains(atGen),
                 over: new Function('sel', 'return (' + of + ')(sel)')('.studio-modal-content'),
                 closeReachable: !!atClose && atClose.classList.contains('studio-close'),
                 atClose: atClose ? atClose.tagName.toLowerCase() + '.' + String(atClose.className).slice(0, 40) : 'nothing',
@@ -262,6 +310,8 @@ async function checkStudio(page, size) {
             };
         }, overflowingIn.toString());
         check(m.over.length === 0, `studio @${size.w} [${tab}]: fits the viewport`, m.over.join(', '));
+        check(m.navClear, `studio @${size.w} [${tab}]: Previous/Next sit between header and panel`);
+        check(m.generateClear, `studio @${size.w} [${tab}]: Generate is above the panel, off the bottom edge`);
         check(m.closeReachable, `studio @${size.w} [${tab}]: close button not covered`, m.closeReachable ? '' : 'hit ' + m.atClose);
         check(m.closeBig && m.closeCorner, `studio @${size.w} [${tab}]: close button is big and in the corner`, m.closeBox);
 
@@ -273,7 +323,7 @@ async function checkStudio(page, size) {
             if (btn) btn.click();
             return state;
         });
-        check(!!nav.pos, `studio @${size.w} [${tab}]: footer says where you are`, nav.pos || 'no counter');
+        check(!!nav.pos, `studio @${size.w} [${tab}]: step counter says where you are`, nav.pos || 'no counter');
         if (!nav.more) break;
     }
 
@@ -302,6 +352,11 @@ async function checkStudio(page, size) {
         await checkEmbed(browser, base, size);
         await checkEmbed(browser, base, { w: size.h, h: size.w });
     }
+
+    const sideways = await openPage(browser, base, SIDEWAYS);
+    await checkHvsc(sideways, SIDEWAYS);
+    await checkStudio(sideways, SIDEWAYS);
+    await sideways.context().close();
 
     // Desktop keeps the side-by-side browser layout the narrow rules replace.
     const page = await openPage(browser, base, DESKTOP);
