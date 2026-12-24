@@ -71,11 +71,15 @@ Render0: RenderBarsTo(0, SCREEN0_ADDRESS, previousHeightsScreen0)
 RenderToScreen1:
 Render1: RenderBarsTo(1, SCREEN1_ADDRESS, previousHeightsScreen1)
 
-//; One screen buffer's bars: smooth each bar with its neighbours, redraw what
-//; moved since this buffer was last drawn, and queue its colour if it changed.
+//; One screen buffer's bars: smooth each bar with its neighbours (live builds;
+//; a baked stream has it done already), redraw what moved since this buffer was
+//; last drawn, and queue its colour if it changed.
 .macro RenderBarsTo(buffer, screen, previousHeights) {
 	ldy #NUM_FREQUENCY_BARS - 1
 !loop:
+#if SPECTROMETER_BAKED
+	lda barHeights, y					//; the baked heights carry their own spread
+#else
 	clc
 	lda barHeights + 0, y
 	ldx barHeights - 1, y
@@ -90,6 +94,7 @@ Render1: RenderBarsTo(1, SCREEN1_ADDRESS, previousHeightsScreen1)
 	bcc !inRange+
 	lda #MAX_BAR_HEIGHT
 !inRange:
+#endif
 	cmp previousHeights, y
 	beq !same+
 	ldx previousHeights, y

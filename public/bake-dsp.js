@@ -63,9 +63,9 @@ const MIN_DB = -90, MAX_DB = -3, SMOOTH = 0.55;
 // smoothly toward the ceiling instead of hard-clipping into a flat plateau, so a
 // genuinely loud moment approaches full height without a whole row slamming to it.
 const PEAK_KNEE = 0.5;
-function softKnee(x) {
-    if (x <= PEAK_KNEE) return x;
-    return PEAK_KNEE + (1 - PEAK_KNEE) * (1 - Math.exp(-(x - PEAK_KNEE) / (1 - PEAK_KNEE)));
+function softKnee(x, knee = PEAK_KNEE) {
+    if (x <= knee) return x;
+    return knee + (1 - knee) * (1 - Math.exp(-(x - knee) / (1 - knee)));
 }
 
 // Per-band normalization ("whitening"). Music energy falls steadily from bass to
@@ -636,6 +636,42 @@ export function whitenQuantize(store, maxHeight, stride, nRows, out) {
             const v = denom ? whitened(raw, denom[b]) : raw;
             const q = Math.round(v * maxHeight);
             out[oo + b] = q < 0 ? 0 : q > maxHeight ? maxHeight : q;
+        }
+    }
+    return out;
+}
+
+// The heights the C64 draws. The baked players put a bar's height on screen as it
+// is (INC/barrender.asm), so how far a bar spreads onto its neighbours and how
+// tall the display runs are both decided here.
+//   BAR_SPILL   : share of a bar added to its first and second neighbours either
+//                 side. The live players' renderer adds 0.32 and 0.12, which
+//                 leaves well under half the difference between adjacent bars.
+//   BAR_LEVEL   : gain over a flat stretch of spectrum, spill included; 1.88 is
+//                 what the live renderer's spill gives.
+//   BAR_CEILING : height, as a share of the display, where the gain starts to
+//                 ease off so that a loud bar approaches the top without
+//                 flattening against it.
+export const BAR_SPILL = [0.08, 0];
+const BAR_LEVEL = 1.88, BAR_CEILING = 0.8;
+
+// The first `frames` frames of a row store as drawn heights, one 0..maxHeight
+// byte per bar per raster frame.
+export function barHeightGrid(store, maxHeight, frames, spill = BAR_SPILL) {
+    const nb = store.numBars, [near, far] = spill;
+    const denom = whitenDenoms(store);
+    const gain = BAR_LEVEL / (1 + 2 * near + 2 * far);
+    const out = new Uint8Array(frames * nb);
+    const row = new Float64Array(nb + 4);      // two bars of nothing on each side
+    for (let k = 0; k < frames; k++) {
+        const o = k * nb;
+        for (let b = 0; b < nb; b++) {
+            const raw = store.data[o + b];
+            row[b + 2] = denom ? whitened(raw, denom[b]) : raw;
+        }
+        for (let b = 0; b < nb; b++) {
+            const v = gain * (row[b + 2] + near * (row[b + 1] + row[b + 3]) + far * (row[b] + row[b + 4]));
+            out[o + b] = Math.round(softKnee(v, BAR_CEILING) * maxHeight);
         }
     }
     return out;

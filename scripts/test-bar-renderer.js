@@ -7,7 +7,7 @@
 // entry stays on screen. For each player, bar-data build and colour mode this
 // feeds it random bar heights (jumps, one-pixel steps, bars at rest), draws the
 // two buffers in turn, and compares every bar cell with what a full redraw of
-// the smoothed heights gives, and colour RAM with the colour table. It holds the
+// the heights gives (smoothed in the live builds, as they are in the baked), and colour RAM with the colour table. It holds the
 // beam in the spectrum on some frames, where no colour may be written, and
 // checks the fixed colour modes never write colour RAM. The emulator's $D012
 // runs free, so CommitBarColours' read of it is pointed at a byte the test sets.
@@ -128,7 +128,7 @@ function cell(p, buffer, row, h) {
                 write(syms.currentScreenBuffer, [f & 1]);
                 renderCycles += call('RenderBars');
                 const buffer = (f & 1) ^ 1;
-                const want = smooth(heights, max);
+                const want = build.name === 'live' ? smooth(heights, max) : heights;
                 for (let x = 0; x < 40; x++) for (let row = 0; row < rows; row++) {
                     const got = read(SCREENS[buffer] + (p.start + row) * 40 + x), c = cell(p, buffer, row, want[x]);
                     if (got !== c && !wrongCells++) first = `frame ${f} bar ${x} row ${row} height ${want[x]}: ${got}, want ${c}`;
