@@ -4346,6 +4346,9 @@ class UIController {
             }
             bakeParams = {
                 framesPerKeyframe: resolved.rate.fpk,
+                // On 'Best' the bake may still go up to 25 fps, if storing the
+                // tune's repeated passages once makes room for it.
+                autoRate: adv.framesPerKeyframe === 'best',
                 // The window the measurement used, widening included: a different
                 // one here re-renders the tune and can resolve a different loop.
                 maxLoopSeconds: this.scanWindowSeconds(),

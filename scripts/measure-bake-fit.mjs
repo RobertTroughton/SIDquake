@@ -8,8 +8,10 @@
 // rate the app's "Best" setting would pick. Printed per tune: the rms difference
 // from the uncompressed heights (0..111 scale) over every raster frame the C64
 // shows, for keyframes sampled every step-th frame and quantized with k-means
-// alone, and for the stream the bake ships. Takes about 20 s a tune; run
-// several at once for a batch.
+// alone, and for the stream the bake ships; then the bake's own figure for each
+// split it tried (a dash where the stream did not fit). The last split is the one
+// only pattern reuse can make room for. Takes about 20 s a tune; run several at
+// once for a batch.
 import fs from 'fs';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -46,11 +48,13 @@ for (const f of process.argv.slice(2)) {
     const rate = rates.find((r) => r.segments === Math.max(...rates.map((x) => x.segments)));
     const step = rate.framesPerKeyframe;
     const t0 = performance.now();
-    const b = await bakeRows(rows, { frameHz: HZ, framesPerKeyframe: step, outputMaxSeconds: 480 });
+    const b = await bakeRows(rows, { frameHz: HZ, framesPerKeyframe: step, outputMaxSeconds: 480, autoRate: true });
     const ms = performance.now() - t0;
-    const nk = b.looped ? b.numKeyframes : b.loopStart, frames = (nk - 1) * step;
+    const shipped = b.framesPerKeyframe;
+    const music = (b.looped ? b.numKeyframes : b.loopStart) * shipped;
+    const nk = Math.floor(music / step), frames = (nk - 1) * step;
     const target = barHeightGrid(outputStore(rows, { ...DEFAULTS, frameHz: HZ }).out, MAX, frames + step);
-    const rms = (keys) => {
+    const rms = (keys, step) => {
         let e = 0;
         for (let t = 0; t < frames; t++) {
             const k = Math.floor(t / step), a = keys.subarray(k * NB, k * NB + NB);
@@ -65,7 +69,8 @@ for (const f of process.argv.slice(2)) {
         const q = await kmeans(sub, nk, w, 256, 30, DEFAULTS.seed + g * 0x9e37, null, (v) => Math.min(MAX, Math.round(v / 2) * 2));
         for (let k = 0; k < nk; k++) for (let x = 0; x < w; x++) plain[k * NB + g * w + x] = q.codebook[q.labels[k] * w + x];
     }
-    const was = rms(plain), is = rms(b.reconstruct());
-    console.log(`${f.padEnd(36)} ${String(Math.round(seconds)).padStart(4)} s  ${(50 / step).toFixed(0)} Hz x${b.segments}  ` +
-        `sampled ${was.toFixed(2)}  fitted ${is.toFixed(2)}  (${(100 * is / was - 100).toFixed(0)}%)  bake ${(ms / 1000).toFixed(1)} s`);
+    const was = rms(plain, step), is = rms(b.reconstruct(), shipped);
+    console.log(`${f.padEnd(36)} ${String(Math.round(seconds)).padStart(4)} s  ${(50 / shipped).toFixed(0)} Hz x${b.segments}  ` +
+        `sampled ${was.toFixed(2)}  fitted ${is.toFixed(2)}  (${(100 * is / was - 100).toFixed(0)}%)  index ${b.indices.length} B  bake ${(ms / 1000).toFixed(1)} s  ` +
+        b.tried.map((x) => `${(50 / x.framesPerKeyframe).toFixed(0)}x${x.segments}: ${x.rms ? x.rms.toFixed(2) : '-'}`).join('  '));
 }

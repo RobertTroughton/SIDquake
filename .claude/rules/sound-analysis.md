@@ -11,6 +11,8 @@ paths:
   - "public/bake-dsp.js"
   - "public/keyframe-fit.js"
   - "scripts/test-keyframe-fit.js"
+  - "public/phrase-pack.js"
+  - "scripts/test-phrase-pack.js"
   - "public/loop-detect.js"
   - "SIDPlayers/INC/spectrometer*.asm"
   - "scripts/test-loop-*.js"

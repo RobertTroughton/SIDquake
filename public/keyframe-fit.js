@@ -105,7 +105,8 @@ function solve(A, B, n, w) {
 // least-squares solve, since two entries meet in every walked frame), and each
 // keyframe's best entry given its neighbours'. `target` holds the segment's
 // `dim` bars, one column per raster frame; `snap` maps a height onto the grid
-// the codebook is stored on. Returns { codebook, labels }.
+// the codebook is stored on. With no `passes` the labels are kept as given and
+// only the codebook is fitted. Returns { codebook, labels }.
 export async function refineSegment(target, dim, s, start, K, maxHeight, passes, onTick, snap) {
     const RIDGE = 1e-3;             // holds an entry no keyframe uses where it is
     const { nk, diag, links } = s;
@@ -164,6 +165,6 @@ export async function refineSegment(target, dim, s, start, K, maxHeight, passes,
     refit();
     book = book.map((v) => (snap ? snap(Math.round(v)) : Math.round(v)));
     // The labels settle against the heights that ship.
-    for (let it = 0; it < 3 && relabel(); it++);
+    if (passes) for (let it = 0; it < 3 && relabel(); it++);
     return { codebook: Uint8Array.from(book), labels };
 }

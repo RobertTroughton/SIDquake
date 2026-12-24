@@ -1179,16 +1179,16 @@ InitializeBarArrays:
 //;                                 value for entry `index` is at base + b*256 + index,
 //;                                 read as `lda base_b,X` (X=index): no multiply, and a
 //;                                 consistent 4-cycle access thanks to the page align.
-//;   bakedIndexStart    ($52/$53)  index streams, PLANAR: segment s owns the whole
-//;                                 run of bakedNumKeyframes bytes starting at
-//;                                 bakedIndexStart + s*bakedNumKeyframes, so its
-//;                                 index for keyframe k is at +k within that run.
-//;                                 (Planar rather than one interleaved record per
-//;                                 keyframe: each segment's indices then sit next
-//;                                 to each other, which is what the PRG cruncher
-//;                                 can find matches in - worth ~9% of the index
-//;                                 stream. The decoder keeps one pointer per
-//;                                 segment instead of one striding pointer.)
+//;   bakedIndexStart    ($52/$53)  index streams, as public/phrase-pack.js packs
+//;                                 them. Each segment is a list of 3-byte phrases:
+//;                                 a length in keyframes (1..255) and the offset
+//;                                 its indices are read from, one byte a keyframe.
+//;                                 A passage the tune repeats is stored once and
+//;                                 pointed at again. The block opens with four
+//;                                 tables of one byte per segment: the offset of
+//;                                 its first phrase (lo, hi) and of the phrase
+//;                                 that starts at the loop keyframe (lo, hi). All
+//;                                 offsets count from bakedIndexStart.
 //;   bakedNumKeyframes  ($54/$55)  number of keyframes
 //;   bakedLoopStart     ($56/$57)  keyframe to wrap to at end of stream
 //;   bakedNumSegments   ($58)      segment count (1,2,4,5)
@@ -1227,8 +1227,6 @@ InitializeBarArrays:
 
 bakedKfCountLo:   .byte $00
 bakedKfCountHi:   .byte $00
-bakedLoopBaseLo:  .byte $00              //; bakedIndexStart + loopStart = segment 0's loop point
-bakedLoopBaseHi:  .byte $00
 bakedSegCtr:      .byte $00              //; current segment (0..segments-1) during decode
 bakedBarsLeft:    .byte $00              //; bars remaining in the current segment
 bakedFrameCtr:    .byte $00              //; frames until the next keyframe (see TickBakedFrame)
@@ -1236,12 +1234,14 @@ bakedKfFrames:    .byte $00              //; frames the keyframe being shown las
 bakedJustLooped:  .byte $00              //; set to 1 on the frame the last keyframe shows; player consumes it
 bakedWrapPending: .byte $00              //; the decode ran ahead over the wrap; promoted to bakedJustLooped next keyframe
 segIdx:           .fill BAKED_MAX_SEGMENTS, $00
-//; One read pointer per segment, each walking its own planar stream one byte per
-//; keyframe. Rebuilt by SetIndexPointers at init and on every wrap.
+//; Per segment: where the next index byte is, how many keyframes the phrase still
+//; has, and where the phrase after it is.
 bakedIdxPtrLo:    .fill BAKED_MAX_SEGMENTS, $00
 bakedIdxPtrHi:    .fill BAKED_MAX_SEGMENTS, $00
-bakedPtrBaseLo:   .byte $00              //; SetIndexPointers argument (segment 0's address)
-bakedPtrBaseHi:   .byte $00
+bakedRunLeft:     .fill BAKED_MAX_SEGMENTS, $00
+bakedPhrasePtrLo: .fill BAKED_MAX_SEGMENTS, $00
+bakedPhrasePtrHi: .fill BAKED_MAX_SEGMENTS, $00
+bakedPhrase:      .fill 3, $00           //; the phrase NextPhrase is reading
 
 //; Interpolation state. bakedNext is the keyframe decoded ahead; bakedAcc is the
 //; column on show in 8.8 (its high byte is targetBarHeights); bakedStep is the
@@ -1339,26 +1339,67 @@ AdvanceBakedKeyframe:
 !done:
     rts
 
-//; Point every segment at keyframe 0 of its own stream, given segment 0's address
-//; in bakedPtrBase: segment s starts one whole stream (bakedNumKeyframes bytes)
-//; after segment s-1. Consumes bakedPtrBase (the caller reloads it each time).
-SetIndexPointers:
-    ldx #$00
-!loop:
-    lda bakedPtrBaseLo
+//; Point every segment at a phrase from the block's tables: A = 0 for its first,
+//; twice the segment count for the one at the loop keyframe.
+SetPhrasePointers:
+    clc
+    adc bakedIndexStart
+    sta !lo+ + 1
+    lda bakedIndexStart + 1
+    adc #$00
+    sta !lo+ + 2
+    clc
+    lda !lo+ + 1
+    adc bakedNumSegments
+    sta !hi+ + 1
+    lda !lo+ + 2
+    adc #$00
+    sta !hi+ + 2
+    ldx bakedNumSegments
+    dex
+!seg:
+    clc
+!lo:
+    lda $ffff, x
+    adc bakedIndexStart
+    sta bakedPhrasePtrLo, x
+!hi:
+    lda $ffff, x
+    adc bakedIndexStart + 1
+    sta bakedPhrasePtrHi, x
+    lda #$00
+    sta bakedRunLeft, x                  //; the next decode reads the phrase
+    dex
+    bpl !seg-
+    rts
+
+//; Start segment X's next phrase. Keeps X.
+NextPhrase:
+    lda bakedPhrasePtrLo, x
+    sta !read+ + 1
+    lda bakedPhrasePtrHi, x
+    sta !read+ + 2
+    ldy #$02
+!read:
+    lda $ffff, y
+    sta bakedPhrase, y
+    dey
+    bpl !read-
+    sta bakedRunLeft, x                  //; A = its first byte, the length
+    clc
+    lda bakedPhrase + 1
+    adc bakedIndexStart
     sta bakedIdxPtrLo, x
-    lda bakedPtrBaseHi
+    lda bakedPhrase + 2
+    adc bakedIndexStart + 1
     sta bakedIdxPtrHi, x
     clc
-    lda bakedPtrBaseLo
-    adc bakedNumKeyframes
-    sta bakedPtrBaseLo
-    lda bakedPtrBaseHi
-    adc bakedNumKeyframes + 1
-    sta bakedPtrBaseHi
-    inx
-    cpx bakedNumSegments
-    bne !loop-
+    lda bakedPhrasePtrLo, x
+    adc #$03
+    sta bakedPhrasePtrLo, x
+    bcc !done+
+    inc bakedPhrasePtrHi, x
+!done:
     rts
 
 //; Build the delta -> step table for this export's divisor: entry i is
@@ -1452,39 +1493,30 @@ InitBaked:
 
     jsr BuildTweenTable
 
-    //; Segment 0's loop point. Every other segment's is one stream length further
-    //; on, which is exactly what SetIndexPointers walks - so the wrap costs one
-    //; 16-bit add here and nothing per keyframe.
-    clc
-    lda bakedIndexStart
-    adc bakedLoopStart
-    sta bakedLoopBaseLo
-    lda bakedIndexStart + 1
-    adc bakedLoopStart + 1
-    sta bakedLoopBaseHi
-
-    lda bakedIndexStart
-    sta bakedPtrBaseLo
-    lda bakedIndexStart + 1
-    sta bakedPtrBaseHi
-    jsr SetIndexPointers
+    lda #$00
+    jsr SetPhrasePointers
     //; Decode keyframe 0 ahead, so the first TickBakedFrame has it to show.
     jmp DecodeBakedFrame                 //; tail call: its rts returns to our caller
 
 //; Decode the next keyframe of the stream into bakedNext and step the stream on,
 //; wrapping to the loop point at its end (flagged in bakedWrapPending).
 DecodeBakedFrame:
-    //; read this keyframe's index byte from each segment's own planar stream,
+    //; read this keyframe's index byte for each segment from the phrase it is in,
     //; then step that segment's pointer on by one keyframe
     ldx bakedNumSegments
     dex
 !read:
+    lda bakedRunLeft, x
+    bne !inPhrase+
+    jsr NextPhrase
+!inPhrase:
+    dec bakedRunLeft, x
     lda bakedIdxPtrLo, x
     sta !fetch+ + 1
     lda bakedIdxPtrHi, x
     sta !fetch+ + 2
 !fetch:
-    lda $ffff                       //; operand = &stream[segment x][keyframe]
+    lda $ffff                       //; operand = the segment's index for this keyframe
     sta segIdx, x
     inc bakedIdxPtrLo, x
     bne !noCarry+
@@ -1541,11 +1573,9 @@ bakedRead:
     sta bakedKfCountHi
     lda #$01                        //; flag the wrap; it reaches the player when this keyframe shows
     sta bakedWrapPending
-    lda bakedLoopBaseLo             //; re-point every segment at its loop keyframe
-    sta bakedPtrBaseLo
-    lda bakedLoopBaseHi
-    sta bakedPtrBaseHi
-    jmp SetIndexPointers            //; tail call: its rts returns to our caller
+    lda bakedNumSegments            //; re-point every segment at its loop phrase
+    asl
+    jmp SetPhrasePointers           //; tail call: its rts returns to our caller
 !done:
     rts
 #endif // SPECTROMETER_BAKED

@@ -12,7 +12,8 @@
 // (public/spectrometer-bake.js, bakeFromStore):
 //
 //   codebook  bar-major: bar b's value for entry e is at codebookBase + b*256 + e
-//   indices   PLANAR: segment s's index for keyframe k is at indexBase + s*nk + k
+//   indices   per segment, phrases pointing into a pool of index bytes, as
+//             public/phrase-pack.js packs them
 //
 // and, between keyframes, against tweenColumn() - the bit-exact model of the
 // player's 8.8 fixed-point walk from one keyframe to the next. It also checks the
@@ -54,18 +55,25 @@ function rng(seed) {
     return () => { a = (Math.imul(a ^ (a >>> 15), 1 | a) + 0x6D2B79F5) >>> 0; return (a >>> 8) & 0xFF; };
 }
 
-function buildCase({ segments, nk, loopStart, seed }) {
+function buildCase({ segments, nk, loopStart, seed, repeat }, { cutPhrases, packSegments }) {
     const segW = NUM_BARS / segments;
     const r = rng(seed);
     const codebook = new Uint8Array(NUM_BARS * ENTRIES);      // bar-major pages
     for (let i = 0; i < codebook.length; i++) codebook[i] = r() % 112;   // 0..maxHeight
-    const indices = new Uint8Array(segments * nk);            // planar
-    for (let i = 0; i < indices.length; i++) indices[i] = r();
+    // Each segment's index per keyframe; with `repeat`, a passage of that many
+    // keyframes comes round again with a few of them changed.
+    const shown = Array.from({ length: segments }, () => {
+        const l = Uint8Array.from({ length: nk }, () => r());
+        if (repeat) for (let k = repeat; k < nk; k++) if (r() > 12) l[k] = l[k - repeat];
+        return l;
+    });
+    const parts = shown.map((l) => cutPhrases(l, nk, loopStart));
+    const indices = packSegments(parts);
     // Expected column for keyframe k, straight from the layout above.
     const expect = (k) => {
         const col = new Uint8Array(NUM_BARS);
         for (let s = 0; s < segments; s++) {
-            const idx = indices[s * nk + k];
+            const idx = shown[s][k];
             for (let lb = 0; lb < segW; lb++) {
                 const b = s * segW + lb;
                 col[b] = codebook[b * ENTRIES + idx];
@@ -73,7 +81,7 @@ function buildCase({ segments, nk, loopStart, seed }) {
         }
         return col;
     };
-    return { segments, segW, nk, loopStart, codebook, indices, expect };
+    return { segments, segW, nk, loopStart, codebook, indices, expect, reused: segments * nk - parts.reduce((n, p) => n + p.pool.length, 0) };
 }
 
 function writeMem(m, addr, bytes) {
@@ -95,6 +103,7 @@ async function run() {
     const bin = assemble();
     const m = await loadCpu();
     const { tweenColumn } = await import('../public/spectrometer-bake.js');
+    const pack = await import('../public/phrase-pack.js');
 
     let failures = 0, checked = 0;
 
@@ -113,10 +122,16 @@ async function run() {
         { segments: 4, nk: 20, loopStart: 3, seed: 0x9ABC, divisor: 3, last: 1 },
         { segments: 5, nk: 10, loopStart: 2, seed: 0xABCD, divisor: 3, last: 3 },
         { segments: 2, nk: 7, loopStart: 6, seed: 0xBCDE, divisor: 2, last: 1 },   // one-keyframe loop
+        // Passages that come round again, looping into the middle of one, and
+        // runs longer than a phrase can hold.
+        { segments: 5, nk: 200, loopStart: 70, seed: 0xCDEF, divisor: 2, repeat: 48 },
+        { segments: 4, nk: 700, loopStart: 0, seed: 0xDEF0, divisor: 3, repeat: 300, last: 2 },
+        { segments: 5, nk: 900, loopStart: 899, seed: 0xEF01, divisor: 1, repeat: 31 },
     ];
 
     for (const spec of cases) {
-        const c = buildCase(spec);
+        const c = buildCase(spec, pack);
+        if (spec.repeat && !(c.reused > c.nk)) { console.error('  FAIL the repeats were not reused'); failures++; }
         const d = spec.divisor;
         const last = spec.last || 0;               // 0 = the last keyframe lasts d frames too
         const len = (k) => (k === c.nk - 1 && last) ? last : d;
@@ -176,7 +191,7 @@ async function run() {
             if (++sub === len(k)) { k = next; sub = 0; }
             if (bad < 0) break;
         }
-        if (bad === 0) console.log(`  ok  segments=${c.segments} width=${c.segW} keyframes=${c.nk} loopStart=${c.loopStart} divisor=${d}${last ? ` last=${last}` : ''} (${frames} frames)`);
+        if (bad === 0) console.log(`  ok  segments=${c.segments} width=${c.segW} keyframes=${c.nk} loopStart=${c.loopStart} divisor=${d}${last ? ` last=${last}` : ''} (${frames} frames, ${c.reused} of ${c.segments * c.nk} indices reused)`);
     }
 
     console.log(`${failures === 0 ? 'PASS' : 'FAIL'}: ${checked} shown columns checked, ${failures} failure(s)`);

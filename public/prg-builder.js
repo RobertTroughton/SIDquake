@@ -1630,6 +1630,52 @@ class SIDquakePRGExporter {
             ? bakeParams.subtune
             : Math.max(0, ((this.analyzer && this.analyzer.sidHeader && this.analyzer.sidHeader.startSong) || 1) - 1);
 
+        // Place the codebook + index in free RAM. The codebook MUST be page-aligned
+        // (the player steps its high byte one page per bar); the index is read with
+        // indexed-absolute addressing, so it needs no alignment. findSafeMemory avoids
+        // every component already added (SID + player binary) plus, via an extra
+        // reserved range, whichever of the pair we place first. Each candidate is
+        // also validated here, so we fail loudly rather than silently overwriting
+        // code/data.
+        //
+        // Because only one of the two needs aligning, the order changes the footprint:
+        // leading with the unaligned index drops the alignment pad off the front but
+        // adds a (usually smaller) pad before the codebook - or not, depending on where
+        // free RAM starts. So we try BOTH orders and keep whichever reaches the lower
+        // top address (more headroom, likelier to fit under the I/O hole / RAM top).
+        const rangeOf = (addr, size) => ({ start: addr, end: addr + size });
+        const validPlacement = (addr, size) => {
+            const end = addr + size;
+            if (end > 0x10000) return false;
+            if (addr < 0xE000 && end > 0xD000) return false;     // never straddle the I/O hole
+            return !this.builder.components.some(c => addr < c.loadAddress + c.size && end > c.loadAddress);
+        };
+        const tryOrder = (first, second) => {
+            const aF = this.findSafeMemoryForRoutines(first.size, sidLoadAddress, sidDataLength, reservedRanges, first.align);
+            if (aF === null) return { ok: false, top: Infinity, addrs: {} };
+            const aS = this.findSafeMemoryForRoutines(second.size, sidLoadAddress, sidDataLength,
+                [...reservedRanges, rangeOf(aF, first.size)], second.align);
+            if (aS === null) return { ok: false, top: Infinity, addrs: {} };
+            const overlapPair = aF < aS + second.size && aF + first.size > aS;
+            const ok = validPlacement(aF, first.size) && validPlacement(aS, second.size) && !overlapPair;
+            const top = Math.max(aF + first.size, aS + second.size);
+            return { ok, top, addrs: { [first.key]: aF, [second.key]: aS } };
+        };
+        const placePair = (codebookBytes, indexBytes) => {
+            const CB  = { key: 'cb',  size: codebookBytes, align: true };
+            const IDX = { key: 'idx', size: indexBytes,    align: false };
+            return [tryOrder(CB, IDX), tryOrder(IDX, CB)]
+                .filter(o => o.ok)
+                .sort((a, b) => a.top - b.top)[0] || null;
+        };
+        // How much the pair can take here, so the bake can pack to it: the bake's
+        // own budget, less wherever the tune and player leave less.
+        const codebookSize = 256 * vizConfig.bakedNumBars;
+        let freeBytes;
+        for (let index = 18432; index > 0 && !freeBytes; index -= 256) {
+            if (placePair(codebookSize, index)) freeBytes = codebookSize + index;
+        }
+
         const { renderAndBakeSpectrometer } = await import((window.cacheBust || (s => s))('./spectrometer-bake-runner.js'));
         const baked = await renderAndBakeSpectrometer(sidBytes, {
             subtune: bakedSong,
@@ -1644,53 +1690,20 @@ class SIDquakePRGExporter {
             // and wraps the stream to keyframe 0; the player restarts the music on
             // that wrap (no-op for tunes with a real detected loop).
             forceLoop: !!forceLoop,
+            // 'Best' rate: the bake may raise the rate where pattern reuse makes room.
+            autoRate: !!(bakeParams && bakeParams.autoRate),
+            freeBytes,
             onProgress: onProgress || undefined,
         });
-
-        // Place the codebook + index in free RAM. The codebook MUST be page-aligned
-        // (the player steps its high byte one page per bar); the index is read with
-        // indexed-absolute addressing, so it needs no alignment. findSafeMemory avoids
-        // every component already added (SID + player binary) plus, via an extra
-        // reserved range, whichever of the pair we place first. Each candidate is
-        // also validated here, so we fail loudly rather than silently overwriting
-        // code/data.
-        //
-        // Because only one of the two needs aligning, the order changes the footprint:
-        // leading with the unaligned index drops the alignment pad off the front but
-        // adds a (usually smaller) pad before the codebook - or not, depending on where
-        // free RAM starts. So we try BOTH orders and keep whichever reaches the lower
-        // top address (more headroom, likelier to fit under the I/O hole / RAM top).
-        const CB  = { key: 'cb',  data: baked.codebook, name: 'Spectrometer codebook data', align: true };
-        const IDX = { key: 'idx', data: baked.indices,  name: 'Spectrometer index data',    align: false };
-        const rangeOf = (addr, size) => ({ start: addr, end: addr + size });
-        const validPlacement = (addr, size) => {
-            const end = addr + size;
-            if (end > 0x10000) return false;
-            if (addr < 0xE000 && end > 0xD000) return false;     // never straddle the I/O hole
-            return !this.builder.components.some(c => addr < c.loadAddress + c.size && end > c.loadAddress);
-        };
-        const tryOrder = (first, second) => {
-            const aF = this.findSafeMemoryForRoutines(first.data.length, sidLoadAddress, sidDataLength, reservedRanges, first.align);
-            if (aF === null) return { ok: false, top: Infinity, addrs: {} };
-            const aS = this.findSafeMemoryForRoutines(second.data.length, sidLoadAddress, sidDataLength,
-                [...reservedRanges, rangeOf(aF, first.data.length)], second.align);
-            if (aS === null) return { ok: false, top: Infinity, addrs: {} };
-            const overlapPair = aF < aS + second.data.length && aF + first.data.length > aS;
-            const ok = validPlacement(aF, first.data.length) && validPlacement(aS, second.data.length) && !overlapPair;
-            const top = Math.max(aF + first.data.length, aS + second.data.length);
-            return { ok, top, addrs: { [first.key]: aF, [second.key]: aS } };
-        };
-        const orders = [tryOrder(CB, IDX), tryOrder(IDX, CB)]
-            .filter(o => o.ok)
-            .sort((a, b) => a.top - b.top);
-        if (!orders.length) {
+        const placed = placePair(baked.codebook.length, baked.indices.length);
+        if (!placed) {
             const kb = (baked.totalBytes / 1024).toFixed(1);
             throw new Error(
                 `Spectrometer bake: no free RAM for the codebook + index (${kb} KB total). ` +
                 `This tune + player leave too little contiguous memory. ` +
                 `Try a shorter tune, a different memory layout, or a different visualizer.`);
         }
-        const { cb: cbAddr, idx: idxAddr } = orders[0].addrs;
+        const { cb: cbAddr, idx: idxAddr } = placed.addrs;
         this.builder.addComponent(baked.codebook, cbAddr, 'Spectrometer codebook data');
         this.builder.addComponent(baked.indices, idxAddr, 'Spectrometer index data');
 
@@ -1765,6 +1778,7 @@ class SIDquakePRGExporter {
         // Stash loop/timing info for the UI's baked-spectrometer timeline panel.
         this.lastBakeInfo = {
             keyframeHz: baked.keyframeHz,
+            framesPerKeyframe: baked.framesPerKeyframe,
             numKeyframes: baked.numKeyframes,
             lastKeyframeFrames: baked.lastKeyframeFrames,
             loopStart: baked.loopStart,

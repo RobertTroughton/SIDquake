@@ -28,6 +28,8 @@ The rest:
   per-song frequency span it fits.
 - `scripts/test-keyframe-fit.js`: the bake's keyframe fit, its drawn heights and
   that it cuts the loop the analysis reported.
+- `scripts/test-phrase-pack.js`: storing a baked stream's repeats once, and the
+  bake using the room for more detail.
 - `scripts/test-kmeans.js`: the bake's k-means stops early with output
   byte-identical to running every pass (`--bench` times both).
 - `scripts/test-analyser-edge-cases.js`, `scripts/test-shadow-detect.js`: PSID
@@ -212,14 +214,15 @@ band and hides anything that goes wrong at its bottom edge.
   hashes its output (`hash`), then hashes the whitened rows, the loop poll,
   `analyzeRows` and the packed bake (`bake hash`), so a copy of the old module
   passed as `bake-module` (copied together with `bake-dsp.js`,
-  `keyframe-fit.js` and `loop-detect.js`, which it imports) shows whether the output stayed
+  `keyframe-fit.js`, `phrase-pack.js` and `loop-detect.js`, which it imports) shows whether the output stayed
   byte-identical.
 - `scripts/measure-bass-resolution.mjs [bake-module] [seconds]` after changing
   the bake's bass windows: pitch spread and time smearing of the bottom bars
   over every tune in `SID/`.
 - `scripts/measure-bake-fit.mjs <tune> [tune ...]` after changing the bake's
   compression: rms difference between the bars the C64 shows and the
-  uncompressed ones, against plain sampling and k-means.
+  uncompressed ones, against plain sampling and k-means, and the error of each
+  split the bake tried.
 - `scripts/capture-prg-frames.js <export.prg> <outdir> [--keyframe=N] [--frames=N]`
   after changing how the FFT bars look: one VICE screenshot per raster frame from
   a given keyframe, so two exports can be compared at the same moment.

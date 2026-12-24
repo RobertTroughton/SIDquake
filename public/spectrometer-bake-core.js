@@ -518,9 +518,10 @@ export function createBakeCore(loadEngine) {
             // between exports would silently reuse the wrong stream.
             const framesPerKeyframe = Math.max(1, Math.round(options.framesPerKeyframe || 2));
             // outputMaxSeconds caps a non-looping tune's stored length, which changes both
-            // the keyframe count and the segment split, so it has to key the cache too.
+            // the keyframe count and the segment split, so it has to key the cache too;
+            // so do the free RAM and the leave to pick another rate.
             const geomKey = `${numBars}x${maxHeight}x${framesPerKeyframe}x${options.outputMaxSeconds || 0}` +
-                `${options.forceLoop ? '-loop' : ''}`;
+                `${options.forceLoop ? '-loop' : ''}${options.autoRate ? '-auto' : ''}x${options.freeBytes || 0}`;
             if (cache.bakes.has(geomKey)) return cache.bakes.get(geomKey);
 
             const result = await bake.bakeRows(cache.rows.rows, {
@@ -528,6 +529,8 @@ export function createBakeCore(loadEngine) {
                 outputMaxSeconds: options.outputMaxSeconds,
                 minLoopSeconds: options.minLoopSeconds,
                 forceLoop: !!options.forceLoop,
+                autoRate: !!options.autoRate,
+                freeBytes: options.freeBytes,
                 analyzedSeconds: cache.rows.renderedSeconds,
                 hitCap: cache.rows.hitCap,
                 loopHint: cache.rows.loopHint,

@@ -52,17 +52,24 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         await mon.cmd(`bsave "${dump}" 0 0000 ffff`, 10000);
         const shift = findCodePage(fs.readFileSync(dump), bin).page - 0x1000;
         const at = (l) => (syms[l] + shift).toString(16);
-        const keyframe = async () => {
-            const m = /^>C:[0-9a-f]{4}\s+([0-9a-f]{2})\s+([0-9a-f]{2})/im.exec(await mon.cmd(`m ${at('bakedKfCountLo')} ${at('bakedKfCountHi')}`));
+        const word = async (from, to) => {
+            const m = /^>C:[0-9a-f]{4}\s+([0-9a-f]{2})\s+([0-9a-f]{2})/im.exec(await mon.cmd(`m ${from} ${to}`));
             if (!m) throw new Error('could not read the keyframe counter');
             return parseInt(m[1], 16) + 256 * parseInt(m[2], 16);
         };
+        const keyframe = () => word(at('bakedKfCountLo'), at('bakedKfCountHi'));
+        const count = await word(at('bakedNumKeyframes'), (syms.bakedNumKeyframes + shift + 1).toString(16));
+        if (!(start < count)) throw new Error(`the stream has ${count} keyframes`);
         const set = /BREAK:\s*(\d+)/i.exec(await mon.cmd('break ' + at('MusicFrameHandler')));
         if (!set) throw new Error('could not set the frame breakpoint');
         await mon.cmd('x', 20000);
         // At most one keyframe a frame, so skipping the difference never overshoots.
-        for (let k = await keyframe(); k !== start; k = await keyframe()) {
-            await mon.cmd(`ignore ${set[1]} ${k < start ? start - k - 1 : 200}`);
+        // Warp may have run past the keyframe before the monitor connected: then it
+        // comes round again once the stream has wrapped.
+        for (let k = await keyframe(), wraps = 0, last = k; k !== start; last = k, k = await keyframe()) {
+            if (k < last && ++wraps > 1) throw new Error(`keyframe ${start} is before the loop and has gone by`);
+            // The monitor reads numbers as hex.
+            await mon.cmd(`ignore ${set[1]} ${((k < start ? start : count) - k - 1).toString(16)}`);
             await mon.cmd('x', 120000);
         }
         for (let f = 0; f < frames; f++) {

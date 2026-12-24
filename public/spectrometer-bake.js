@@ -8,10 +8,10 @@
 // them with Vector Quantization so the C64 can just replay them:
 //
 //   codebook[K][NUM_BARS]  : K prototype "column shapes", one byte per bar (0..maxHeight)
-//   indices[segments][numKeyframes] : one byte per keyframe (every 1, 2 or 3
-//                            raster frames, framesPerKeyframe) per segment,
-//                            stored PLANAR (all of segment 0's indices, then all
-//                            of segment 1's, ...) - see bakeFromStore
+//   indices                : one byte per keyframe (every 1, 2 or 3 raster
+//                            frames, framesPerKeyframe) per segment, with the
+//                            passages a tune repeats stored once - see
+//                            phrase-pack.js for the layout
 //
 // On the C64, every keyframe reads one index byte per segment, points at that
 // segment's codebook entries, and copies them into the "next" column; the
@@ -36,6 +36,7 @@ import {
     computeRowStore, computeTargets, outputStore, barHeightGrid, BAR_SPILL,
 } from './bake-dsp.js';
 import { streamFrames, fitKeyframes, refineSegment } from './keyframe-fit.js';
+import { cutPhrases, packSegments, packedSize } from './phrase-pack.js';
 import { detectLoop, resolveKeyframes } from './loop-detect.js';
 
 // DEFAULTS under the caller's options, leaving out any the caller passed as
@@ -68,6 +69,8 @@ const DEFAULTS = {
     // divisors of numBars are valid; listed largest (best) first.
     segmentChoices: [5, 4, 2, 1],
     budgetBytes: 28672,   // RAM cap: fixed codebook (256*numBars) + index (segments bytes/keyframe)
+    freeBytes: Infinity,  // what this export really has free for the two, if that is less
+    autoRate: false,      // framesPerKeyframe may be lowered to REUSE_STEP where reuse makes room
     kmeansIters: 10,      // k-means passes over the fitted keyframes, then
     refineIters: 8,       // passes of the joint fit against every frame (keyframe-fit.js)
     barSpill: BAR_SPILL,  // how far a bar spreads onto its neighbours (bake-dsp.js)
@@ -97,6 +100,10 @@ function chooseSegments(o, keyframes) {
     }
     return 1;
 }
+
+// The split a stream is also tried at when its length ruled it out: a tune that
+// repeats itself can often afford it once the repeats are stored only once.
+const REUSE_STEP = 2, REUSE_SEGMENTS = 5;
 
 // Yield to the event loop so a progress bar can repaint mid-bake (the bake runs
 // on the main thread and is CPU-heavy).
@@ -307,12 +314,66 @@ export function analyzeRows(rows, options = {}) {
     };
 }
 
-// Back half of the bake: resolve the loop (or fade-off), fit keyframes to the
-// per-frame heights, vector-quantize, and pack. Returns { codebook, indices,
-// numBars, maxHeight, K, keyframeHz, numKeyframes, loopStart, looped, fadedOut,
-// truncated, totalBytes, reconstruct() }.
+// Back half of the bake: encode the stream at the split its length allows and,
+// where that is less than REUSE_SEGMENTS at REUSE_STEP, at that split too, and
+// keep whichever shows bars nearer the tune's. Returns encodeStream's result,
+// with every split tried and its error in `tried`.
 async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
     const range = outputStore(store, o);
+    const step = Math.max(1, Math.round(o.frameHz / o.keyframeHz));
+    const { nk } = resolveKeyframes(store, o);
+    const segments = chooseSegments(o, nk);
+    const plans = [{ step, segments }];
+    const finer = o.autoRate ? Math.min(step, REUSE_STEP) : step;
+    if (o.numBars % REUSE_SEGMENTS === 0 && (segments < REUSE_SEGMENTS || finer < step))
+        plans.push({ step: finer, segments: REUSE_SEGMENTS, mustFit: true });
+
+    let best = null;
+    const tried = [];
+    for (let i = 0; i < plans.length; i++) {
+        const r = await encodeStream(store, range, { ...o, keyframeHz: o.frameHz / plans[i].step }, plans[i],
+            analyzedSeconds, hitCap, (label, f) => prog(label, (i + f) / plans.length));
+        tried.push({ framesPerKeyframe: plans[i].step, segments: plans[i].segments, rms: r && r.rms });
+        if (r && (!best || r.rms < best.rms)) best = r;
+    }
+    best.tried = tried;
+    return best;
+}
+
+// Cut every segment into phrases that fit `room` bytes together: exact repeats
+// alone if those are enough, otherwise near ones too, taking the least loss that
+// fits. `excess[s]` is how much worse than its own entry each keyframe of segment
+// s gets with each of the 256. Returns cutPhrases' results, or null if even
+// heavy reuse does not fit.
+async function packToFit(labels, excess, nk, loopStart, room, onTick) {
+    const LEAST = 8, MOST = 3000, TRIES = 6;       // squared error a byte may cost
+    const cut = async (byteWorth) => {
+        const parts = [];
+        for (let s = 0; s < labels.length; s++) {
+            await onTick();
+            const e = excess[s];
+            parts.push(cutPhrases(labels[s], nk, loopStart,
+                byteWorth ? (k, entry) => e[k * CODEBOOK_ENTRIES + entry] / byteWorth : null));
+        }
+        return parts;
+    };
+    const fits = (parts) => parts.reduce((n, p) => n + packedSize(p), 0) <= room;
+    let best = await cut(0);
+    if (fits(best)) return best;
+    best = null;
+    for (let i = 0, lo = LEAST, hi = MOST; i < TRIES; i++) {
+        const worth = Math.sqrt(lo * hi), parts = await cut(worth);
+        if (fits(parts)) { best = parts; hi = worth; } else lo = worth;
+    }
+    return best;
+}
+
+// One stream at one split: resolve the loop (or fade-off), fit keyframes to the
+// per-frame heights, vector-quantize, and pack. Returns { codebook, indices,
+// numBars, maxHeight, K, keyframeHz, numKeyframes, loopStart, looped, fadedOut,
+// truncated, totalBytes, rms, reconstruct() }, or null if the plan has to fit the
+// budget and cannot.
+async function encodeStream(store, range, o, plan, analyzedSeconds, hitCap, prog) {
     const { nk, step, loopStart, musicKeyframes, lastKeyframeFrames, looped, fadedOut, truncated, forcedLoop,
         analyzedKeyframes } = resolveKeyframes(store, o);
 
@@ -343,37 +404,81 @@ async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
     // land on the full 5-way split; a long non-looping tune drops to 4/2/1 segments so
     // it animates the whole way through instead of freezing at the cap.
     const codebookBytes = CODEBOOK_ENTRIES * o.numBars;   // unused here: chooseSegments works it out itself
-    const SEG = chooseSegments(o, nk);
+    const SEG = plan.segments;
     const segW = o.numBars / SEG;
     const SEGK = CODEBOOK_ENTRIES;                 // entries per segment (= one page per bar)
     const codebook = new Uint8Array(o.numBars * SEGK);   // numBars bar-pages of 256
-    // PLANAR index: segment s owns the whole run [s*nk .. s*nk+nk-1], so its index
-    // for keyframe k is at s*nk + k. Interleaving one record per keyframe put five
-    // unrelated byte streams next to each other and left the PRG cruncher nothing
-    // to match; keeping each segment's indices contiguous is worth ~9% of the index
-    // stream (TSCrunch and Exomizer alike) for no runtime cost - the C64 decoder
-    // keeps one pointer per segment instead of one striding pointer.
-    const indices = new Uint8Array(SEG * nk);
     const cbStep = Math.max(1, Math.round(o.codebookStep || 1));
     const snap = cbStep > 1
         ? (v) => Math.min(o.maxHeight, Math.round(v / cbStep) * cbStep)
         : null;
-    const sub = new Uint8Array(nk * segW);
-    const subTarget = new Uint8Array(stream.frames * segW);
+    const seg = [];
     for (let s = 0; s < SEG; s++) {
+        const sub = new Uint8Array(nk * segW), subTarget = new Uint8Array(stream.frames * segW);
         for (let k = 0; k < nk; k++)               // gather this segment's bars, nk x segW
             for (let b = 0; b < segW; b++) sub[k * segW + b] = kf[k * o.numBars + s * segW + b];
         for (let t = 0; t < stream.frames; t++)
             for (let b = 0; b < segW; b++) subTarget[t * segW + b] = target[t * o.numBars + s * segW + b];
-        const tick = (from) => async (f) => { prog('Compressing', (s + from + f / 2) / SEG); await microYield(); };
+        const tick = (from) => async (f) => { prog('Compressing', 0.85 * (s + from + f / 2) / SEG); await microYield(); };
         const seeded = await kmeans(sub, nk, segW, SEGK, o.kmeansIters, o.seed + s * 0x9e37, tick(0), snap);
         const r = await refineSegment(subTarget, segW, stream, seeded, SEGK, o.maxHeight, o.refineIters, tick(0.5), snap);
-        // Transpose r.codebook (entry-major [e*segW + lb]) into bar-major pages.
+        // What each keyframe loses by showing another entry than its own. A dark
+        // keyframe takes no other, or silence would show a trace of bar.
+        const excess = new Float32Array(nk * SEGK), row = new Float32Array(SEGK);
+        for (let k = 0; k < nk; k++) {
+            let dark = true;
+            for (let b = 0; b < segW; b++) if (sub[k * segW + b]) dark = false;
+            for (let e = 0; e < SEGK; e++) {
+                let dd = 0;
+                for (let b = 0; b < segW; b++) { const df = sub[k * segW + b] - r.codebook[e * segW + b]; dd += df * df; }
+                row[e] = dd;
+            }
+            const own = r.labels[k];
+            for (let e = 0; e < SEGK; e++)
+                excess[k * SEGK + e] = e === own ? 0 : dark ? Infinity : Math.max(0, row[e] - row[own]);
+        }
+        seg.push({ subTarget, excess, codebook: r.codebook, labels: r.labels });
+    }
+
+    const room = Math.min(o.budgetBytes, o.freeBytes) - o.numBars * SEGK;
+    const pack = (limit) => packToFit(seg.map((g) => g.labels), seg.map((g) => g.excess), nk, loopStart, limit,
+        async () => { prog('Compressing', 0.9); await microYield(); });
+    let parts = await pack(room);
+    if (!parts && plan.mustFit) return null;
+    // Nothing fits: the exact stream, for the exporter to report as too big.
+    if (!parts) parts = await pack(Infinity);
+    for (let s = 0; s < SEG; s++) {
+        const g = seg[s], shown = parts[s].labels;
+        // A near repeat shows other entries than the codebook was fitted for.
+        if (shown.some((v, k) => v !== g.labels[k]))
+            g.codebook = (await refineSegment(g.subTarget, segW, stream, { codebook: g.codebook, labels: shown },
+                SEGK, o.maxHeight, 0, null, snap)).codebook;
+        // Transpose the codebook (entry-major [e*segW + lb]) into bar-major pages.
         for (let lb = 0; lb < segW; lb++) {
             const page = (s * segW + lb) * SEGK;   // global bar (s*segW+lb) -> its 256-byte page
-            for (let e = 0; e < SEGK; e++) codebook[page + e] = r.codebook[e * segW + lb];
+            for (let e = 0; e < SEGK; e++) codebook[page + e] = g.codebook[e * segW + lb];
         }
-        indices.set(r.labels.subarray(0, nk), s * nk);
+    }
+    const indices = packSegments(parts);
+
+    // The keyframes the C64 decodes, and how far the bars it draws from them are
+    // from the tune's over every raster frame.
+    const reconstruct = () => {
+        const out = new Uint8Array(nk * o.numBars);
+        for (let s = 0; s < SEG; s++)
+            for (let lb = 0; lb < segW; lb++) {
+                const b = s * segW + lb;
+                for (let k = 0; k < nk; k++) out[k * o.numBars + b] = codebook[b * SEGK + parts[s].labels[k]];
+            }
+        return out;
+    };
+    const keys = reconstruct();
+    let squares = 0;
+    for (let t = 0; t < stream.frames; t++) {
+        const k = Math.floor(t / step), next = k + 1 < nk ? k + 1 : loopStart;
+        const col = tweenColumn(keys.subarray(k * o.numBars, (k + 1) * o.numBars),
+            keys.subarray(next * o.numBars, (next + 1) * o.numBars), step, t % step);
+        for (let b = 0; b < o.numBars; b++) { const df = col[b] - target[t * o.numBars + b]; squares += df * df; }
     }
     prog('Compressing', 1);
 
@@ -400,19 +505,9 @@ async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
         analyzedSeconds,
         cappedAtMaxSeconds: !looped && hitCap,
         totalBytes: codebook.length + indices.length,
+        rms: Math.sqrt(squares / (stream.frames * o.numBars)),
         keyframesRaw: kf,
-        reconstruct() {
-            const out = new Uint8Array(nk * o.numBars);
-            for (let k = 0; k < nk; k++)
-                for (let s = 0; s < SEG; s++) {
-                    const idx = indices[s * nk + k];
-                    for (let lb = 0; lb < segW; lb++) {   // bar-major: value at bar-page*256 + idx
-                        const b = s * segW + lb;
-                        out[k * o.numBars + b] = codebook[b * SEGK + idx];
-                    }
-                }
-            return out;
-        },
+        reconstruct,
     };
 }
 
@@ -420,7 +515,7 @@ async function bakeFromStore(store, o, analyzedSeconds, hitCap, prog) {
 // Drives the fps memory display (#4): the stored duration is fps-independent, so a
 // single analysis at any rate gives `durationSeconds`, and this reports what each
 // rate would cost. Mirrors bakeFromStore's segment-count choice so the figure
-// matches an actual export.
+// matches an actual export, before any repeats are stored only once.
 //   durationSeconds  : stored length (intro+loop for a looped tune, else the
 //                      fade-capped length).
 //   framesPerKeyframe: 1 / 2 / 3  ->  50 / 25 / 16.66 Hz keyframes at PAL 50.12.

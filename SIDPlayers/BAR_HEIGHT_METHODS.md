@@ -97,10 +97,11 @@ data block) and drops the whole analysis subsystem (freqtable,
 `voiceRelease`). One play call, no bar maths, but needs the data in RAM and can
 fail to find a clean loop on very long tunes.
 
-The JS side is four modules: `public/bake-dsp.js` (the FFT analyser, the bar
+The JS side is five modules: `public/bake-dsp.js` (the FFT analyser, the bar
 and fine grids, whitening and the range fit), `public/loop-detect.js` (the
 loop and song-end decisions, `detectLoop` and `resolveKeyframes`),
-`public/keyframe-fit.js` (the least-squares fit of keyframes and codebooks) and
+`public/keyframe-fit.js` (the least-squares fit of keyframes and codebooks),
+`public/phrase-pack.js` (storing repeated passages once) and
 `public/spectrometer-bake.js` (k-means, packing and the stream format the
 player decodes, plus the entry points the app imports).
 
@@ -190,8 +191,7 @@ first solves for the best unquantized keyframes, runs k-means on those, then
 alternates two exact steps: the codebook that is best for the current indices (a
 least-squares solve, as two entries meet in every walked frame) and each
 keyframe's best entry given its neighbours'. The entry a silent keyframe uses is
-held at zero. The stream format and size are unchanged.
-`scripts/measure-bake-fit.mjs` compares the result with sampling and k-means
+held at zero. `scripts/measure-bake-fit.mjs` compares the result with sampling and k-means
 alone: 4-9% lower rms error on tunes stored at 25 or 16.66 Hz, and no change at
 50 Hz, where nothing is interpolated. `scripts/test-keyframe-fit.js` covers it.
 
@@ -205,6 +205,32 @@ Rounding the period to whole keyframes instead moved the bars against the music
 by up to half a keyframe on every pass: a 101-frame loop at 25 Hz was about 6 s
 out after ten minutes, and the clock, which re-syncs on the stream's wrap,
 drifted with it.
+
+### Storing repeated passages once
+
+The index streams sit in RAM uncompressed while they play, and a tune repeats
+its patterns, so `public/phrase-pack.js` stores each segment as a list of
+phrases: a length (1–255 keyframes) and the place its index bytes are read from.
+New material goes into a pool, a repeat points back into it. The byte layout is
+at the top of that file, and `NextPhrase` in `INC/spectrometer.asm` reads it. A
+phrase always starts at the loop keyframe, so a wrap only re-points each segment.
+
+The room this makes goes into detail. Where a tune's length rules out five slices
+at 25 Hz, `bakeFromStore` encodes that split as well as the one
+`chooseSegments` picked, and ships whichever shows bars nearer the tune's by rms
+error. Repeats are first matched exactly; if that does not fit, near repeats are
+taken too, at the least squared error that fits, and the codebook is then fitted
+again to what is really shown. Silent keyframes only take exact matches. A frame
+rate the user fixed is kept and only the slice count can rise; "Best" may also
+go up to 25 Hz (`autoRate`). `prg-builder.js` passes the RAM the tune and player
+really leave as `freeBytes`, so the stream is packed to that.
+
+How much it gives depends on the tune: rms error is 30% lower on
+magnar-wonderland12 (16.66 Hz × 2 slices becomes 25 Hz × 5), 23% on
+psych858o-somerengroove, 7% on Xiny-Laxity, about 1% on trident-elysoun, and
+nothing on tunes that already had five slices at 25 or 50 Hz. The bake takes
+longer where two splits are tried, and the export grows where the budget was not
+full. `scripts/test-phrase-pack.js` covers the packer and the choice.
 
 Things measured and not done, for the record: consecutive keyframes take a
 different index on 78–94% of keyframes at 25 Hz, so a changed-segment bitmask
