@@ -210,8 +210,9 @@ InitKeyboard:
     sta CurrentKey
     sta LastKey
     sta DebounceCounter
-    sta CurrentSong
     sta ShowRasterBars
+    lda SongNumber                      // a forced loop and the song keys start from here
+    sta CurrentSong
     lda #1
     sta KeyReleased
     

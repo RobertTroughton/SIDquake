@@ -18,6 +18,8 @@ the exporter must agree byte-for-byte:
   the rule that leaves the note envelope out.
 - `scripts/test-timer-layout.js`: calls each assembled player's timer routines
   and diffs memory to check where the play-time clock lands.
+- `scripts/test-song-restart.js`: a forced loop and the song keys start from the
+  exported song in every player.
 
 The rest:
 
