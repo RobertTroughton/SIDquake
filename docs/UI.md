@@ -38,9 +38,9 @@ The page-level controllers. Layout rules for small screens and touch are in
   live-method export leaves the song length and forced loop out (and that the
   Spectrometer waits); see [`ANALYSIS.md`](ANALYSIS.md)
 - It opens by itself for a new tune at every size
-- Under 720px it goes fullscreen and drops the rail entirely: Previous/Next move
-  up under the header, walk the same tab order and carry a step counter; the
-  length popup becomes a row above Generate, and the header keeps only Play from
+- Under 720px it goes fullscreen and drops the rail entirely: the footer
+  (Previous/Next, Generate) moves up under the header, Previous/Next walk the
+  same tab order and carry a step counter, and the header keeps only Play from
   the player. It has to
   sit above the site header, no panel may set a width the viewport can't
   hold, and every panel must be reachable from the first one

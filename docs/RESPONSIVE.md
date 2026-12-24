@@ -80,9 +80,9 @@ Mobile browsers lay their own bars over the bottom of the page (Chrome on iOS
 does it after every download) and tell the page nothing, so CSS cannot dodge
 them. On narrow or short screens the tune browser therefore puts "Use this
 tune" at the top, in place of the heading, once there is a tune to use; the
-corner X is the only close button. On an upright phone the Studio's
-Previous/Next sit under its header for the same reason. Generate is still at
-the bottom.
+corner X is the only close button. The Studio's footer - Previous/Next, Generate
+and the build status - moves up under its header for the same reason. Only the
+song-length popup stays at the bottom.
 
 Fullscreen modals are `height: 100%` of their fixed overlay rather than
 `100dvh`, and the page behind an open overlay does not scroll.

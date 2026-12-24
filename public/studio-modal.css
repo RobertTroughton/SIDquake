@@ -741,42 +741,60 @@
     }
 }
 
-/* ---------- a phone held upright ----------
-   Previous/Next move up under the header: with no rail they are the only way
-   between panels, and the bottom edge is where browsers lay their own bars.
-   That leaves the footer to Generate, one row instead of two. */
-@media (max-width: 720px) {
+/* ---------- the footer, moved to the top ----------
+   With no rail Previous/Next are the only way between panels, and the bottom
+   edge is where phone browsers lay their own bars (downloads, toolbars). So
+   the whole row, Generate included, sits under the header instead. */
+@media (max-width: 720px), (max-height: 560px) {
     .studio-modal-content {
         position: relative;
+        grid-template-rows: auto auto 1fr;
     }
 
+    .studio-body {
+        grid-row: 3;
+    }
+
+    .studio-foot {
+        grid-row: 2;
+        position: static;
+        gap: var(--space-sm);
+        padding: 6px 12px;
+        border-top: none;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .studio-foot .export-status:empty {
+        display: none;
+    }
+
+    /* Left at the bottom: it is only news, and nothing moves when it goes. The
+       panels' bottom padding lets every control scroll clear of it. */
+    .studio-foot .studio-length {
+        right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        max-width: calc(100% - 24px);
+    }
+
+    .studio-panels {
+        padding-bottom: 72px;
+    }
+}
+
+/* ---------- a phone held upright ---------- */
+@media (max-width: 720px) {
     .studio-head {
         height: 64px;
         padding: 0 12px;
         gap: var(--space-sm);
     }
 
-    .studio-body {
-        margin-top: 56px;
-    }
-
-    .studio-foot {
-        position: static;
-        gap: var(--space-sm);
-    }
-
     .studio-nav-btns {
-        position: absolute;
-        top: 64px;
-        left: 0;
-        right: 0;
-        height: 56px;
-        padding: 0 12px;
+        order: -1;
+        flex: 1 0 100%;
         margin: 0;
         display: grid;
         grid-template-columns: 1fr auto 1fr;
-        background: var(--bg-surface);
-        border-bottom: 1px solid var(--border);
     }
 
     .studio-nav-btn.prev {
@@ -793,27 +811,18 @@
         justify-self: end;
     }
 
+    .studio-foot .export-status {
+        order: 1;
+        flex: 1 0 100%;
+    }
+
     .studio-foot .export-button {
         flex: 1 0 100%;
         justify-content: center;
     }
 
-    .studio-foot .export-status:empty {
-        display: none;
-    }
-
-    /* A row of its own above Generate rather than a popup, which on a phone
-       floats over the panel's own controls. Generate stays put either way. */
-    .studio-foot .studio-length {
-        position: static;
-        flex: 1 0 100%;
-        max-width: none;
-        padding: 4px 10px;
-        box-shadow: none;
-    }
-
     .studio-panels {
-        padding: 14px 12px 24px;
+        padding: 14px 12px 72px;
     }
 
     /* A frame inside a frame inside the modal took 60px off a phone's width. */

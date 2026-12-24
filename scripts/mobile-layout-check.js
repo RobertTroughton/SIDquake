@@ -292,10 +292,15 @@ async function checkStudio(page, size) {
             const close = document.querySelector('.studio-close').getBoundingClientRect();
             const atClose = document.elementFromPoint(
                 Math.round(close.x + close.width / 2), Math.round(close.y + close.height / 2));
+            const genBtn = document.getElementById('exportPRGButton');
+            const gen = genBtn.getBoundingClientRect();
+            const atGen = document.elementFromPoint(gen.x + gen.width / 2, gen.y + gen.height / 2);
             const nav = document.getElementById('studioNavBtns').getBoundingClientRect();
             const panels = document.getElementById('studioPanels').getBoundingClientRect();
             return {
                 navClear: nav.bottom <= panels.top + 1 && nav.top >= close.bottom - 1,
+                generateClear: gen.height >= 44 && gen.bottom <= panels.top + 1
+                    && !!atGen && genBtn.contains(atGen),
                 over: new Function('sel', 'return (' + of + ')(sel)')('.studio-modal-content'),
                 closeReachable: !!atClose && atClose.classList.contains('studio-close'),
                 atClose: atClose ? atClose.tagName.toLowerCase() + '.' + String(atClose.className).slice(0, 40) : 'nothing',
@@ -306,6 +311,7 @@ async function checkStudio(page, size) {
         }, overflowingIn.toString());
         check(m.over.length === 0, `studio @${size.w} [${tab}]: fits the viewport`, m.over.join(', '));
         check(m.navClear, `studio @${size.w} [${tab}]: Previous/Next sit between header and panel`);
+        check(m.generateClear, `studio @${size.w} [${tab}]: Generate is above the panel, off the bottom edge`);
         check(m.closeReachable, `studio @${size.w} [${tab}]: close button not covered`, m.closeReachable ? '' : 'hit ' + m.atClose);
         check(m.closeBig && m.closeCorner, `studio @${size.w} [${tab}]: close button is big and in the corner`, m.closeBox);
 
@@ -349,6 +355,7 @@ async function checkStudio(page, size) {
 
     const sideways = await openPage(browser, base, SIDEWAYS);
     await checkHvsc(sideways, SIDEWAYS);
+    await checkStudio(sideways, SIDEWAYS);
     await sideways.context().close();
 
     // Desktop keeps the side-by-side browser layout the narrow rules replace.
