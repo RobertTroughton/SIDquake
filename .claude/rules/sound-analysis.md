@@ -9,6 +9,8 @@ paths:
   - "public/psid.js"
   - "public/spectrometer-*.js"
   - "public/bake-dsp.js"
+  - "public/keyframe-fit.js"
+  - "scripts/test-keyframe-fit.js"
   - "public/loop-detect.js"
   - "SIDPlayers/INC/spectrometer*.asm"
   - "scripts/test-loop-*.js"

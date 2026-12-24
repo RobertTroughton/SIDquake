@@ -85,10 +85,10 @@ with **split (product) VQ**: the column is cut into segments (bars/segment) that
 are quantized independently, so segments animate on their own instead of the
 whole column freezing on one shared codebook shape. It ships a fixed-size
 codebook (256 columns × 40 bars, however split) plus one index byte per segment
-per keyframe, loop-trimmed. Each segment's codebook is a seeded k-means of up to
-30 passes, stopping early once a pass moves no keyframe to another entry and
-leaves no entry empty; from there every pass would repeat it, so the result is
-byte-identical to running all 30 (`scripts/test-kmeans.js`). The exporter picks the segment count per tune —
+per keyframe, loop-trimmed. Each segment's codebook starts from a seeded k-means
+over the fitted keyframes, which stops early once a pass moves no keyframe to
+another entry and leaves no entry empty (`scripts/test-kmeans.js`), and is then
+refined against every raster frame (see "Fitting the keyframes"). The exporter picks the segment count per tune —
 5×8 for best detail whenever the index fits RAM at the chosen keyframe rate,
 dropping to 4/2/1 for long tunes so they animate all the way through. The
 player replays it (`DecodeBakedFrame`, reading the segment count/width from the
@@ -97,9 +97,10 @@ data block) and drops the whole analysis subsystem (freqtable,
 `voiceRelease`). One play call, no bar maths, but needs the data in RAM and can
 fail to find a clean loop on very long tunes.
 
-The JS side is three modules: `public/bake-dsp.js` (the FFT analyser, the bar
+The JS side is four modules: `public/bake-dsp.js` (the FFT analyser, the bar
 and fine grids, whitening and the range fit), `public/loop-detect.js` (the
-loop and song-end decisions, `detectLoop` and `resolveKeyframes`) and
+loop and song-end decisions, `detectLoop` and `resolveKeyframes`),
+`public/keyframe-fit.js` (the least-squares fit of keyframes and codebooks) and
 `public/spectrometer-bake.js` (k-means, packing and the stream format the
 player decodes, plus the entry points the app imports).
 
@@ -142,6 +143,20 @@ match true long FFTs to ~0.1 on the 0–111 scale, and the analysis costs about
 half a second more per 45 s of audio (~6% of a bake). The fixed grid the loop
 detection measures on stays on the 4k window alone.
 
+### Spread and level
+
+The live players' renderer adds 32% and 12% of a bar's height to its first and
+second neighbours. On a real spectrum that removes about 60% of the difference
+between adjacent bars, so the baked builds draw their heights as stored
+(`INC/barrender.asm`) and the bake decides the look (`barHeightGrid` in
+`public/bake-dsp.js`): `BAR_SPILL` is the share a bar adds to its neighbours,
+`BAR_LEVEL` the gain, set so the average height matches the live renderer's, and
+`BAR_CEILING` the height above which the gain eases off. Changing the look needs
+no player rebuild. On Xiny-Laxity in VICE a redraw went from about 6,050 cycles
+to 4,600; sharper bars move further and change colour more often, which gives a
+few hundred of that back. `scripts/capture-prg-frames.js` captures two exports at the same
+keyframe in VICE for comparing by eye.
+
 ### Keyframes and interpolation
 
 Keyframes are stored at 50, 25 or 16.66 Hz (one per 1/2/3 raster frames,
@@ -164,6 +179,21 @@ keyframe count at the chosen rate, so a two-minute loop that only fits 2×20 at
 `spectrometer-bake.js` `tweenColumn()` models the walk bit-exactly and
 `scripts/test-baked-decoder.js` drives the assembled player frame by frame
 against it.
+
+### Fitting the keyframes
+
+Taking every second or third frame as a keyframe gets those frames right and
+leaves the ones between to chance: an attack that starts between two keyframes
+is lost or smeared. `public/keyframe-fit.js` instead minimises the squared error
+over every raster frame the player shows, the walk across the wrap included. It
+first solves for the best unquantized keyframes, runs k-means on those, then
+alternates two exact steps: the codebook that is best for the current indices (a
+least-squares solve, as two entries meet in every walked frame) and each
+keyframe's best entry given its neighbours'. The entry a silent keyframe uses is
+held at zero. The stream format and size are unchanged.
+`scripts/measure-bake-fit.mjs` compares the result with sampling and k-means
+alone: 4-9% lower rms error on tunes stored at 25 or 16.66 Hz, and no change at
+50 Hz, where nothing is interpolated. `scripts/test-keyframe-fit.js` covers it.
 
 A looped stream wraps after exactly the tune's period. The loop is found in
 raster frames, and a period P is usually not a whole number of keyframes, so

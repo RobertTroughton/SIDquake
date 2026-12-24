@@ -63,7 +63,8 @@ the rows below both are full already. Falling and rising bars each have an
 unrolled chain, entered at the old top through a jump table and left once the
 new top is written, so the cost follows how far bars move and hardly depends on
 the spectrum's height. The neighbour smoothing runs in the same loop, a bar at
-a time, and the reflections come from precomputed char tables. Bar motion
+a time (live builds only: a baked stream's heights are drawn as stored), and the
+reflections come from precomputed char tables. Bar motion
 (`UpdateBars`, `INC/spectrometer.asm`) runs once a frame in the interrupt.
 
 Each bar has its own colour, in colour RAM: `barColourTable` indexed by the
