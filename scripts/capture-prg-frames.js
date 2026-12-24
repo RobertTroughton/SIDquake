@@ -5,6 +5,10 @@
 //
 //   node scripts/capture-prg-frames.js export.prg outdir [--keyframe=300]
 //       [--frames=500] [--asm=SIDPlayers/RaistlinBars/RaistlinBars.asm]
+//       [--wait=8000]
+//
+// --wait is how long VICE gets to start, in ms. A tune that ends rather than loops
+// may be over by then, at warp speed: give it less.
 //
 // Writes outdir/00000.png and on. The keyframe is the player's own count
 // (bakedKfCount), which runs one ahead of the bars on show. --asm must match the
@@ -45,7 +49,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         process.exit(1);
     });
     try {
-        await sleep(8000);
+        await sleep(Number(arg('wait', '8000')));
         const mon = await Monitor.connect(port);
         await mon.cmd('', 3000);
         const dump = path.join(work, 'ram.bin');

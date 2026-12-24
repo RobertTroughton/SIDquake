@@ -84,6 +84,10 @@ async function exportPRG(opts) {
             && !document.querySelector('.visualizer-grid.disabled'),
         null, { timeout: 120000 });
 
+    // A tune that ends brings up an offer to loop it, which nobody is here to
+    // answer: let it end.
+    await page.evaluate(() => { window.uiController._loopChoiceAsked = true; });
+
     // Pick the visualizer by its registry id.
     const picked = await page.evaluate(async (id) => {
         const cards = [...document.querySelectorAll('.visualizer-card')];
