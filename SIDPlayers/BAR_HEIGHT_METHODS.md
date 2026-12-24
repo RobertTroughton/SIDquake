@@ -82,7 +82,17 @@ lower. Each addition is its own define:
   It adds 50-200 analysis cycles a frame. No player defines it because the
   difference is hard to see, even side by side on a filter-heavy tune.
 
-`scripts/test-spectrum-harmonics.js` checks all three, and the octave ghosts, on
+- `SPECTROMETER_ENVELOPE_CURVE` (a prototype no shipped player defines): decay
+  and release follow the SID's curve instead of a straight line. The fall
+  starts at the attack speed of the same nibble and halves as the envelope
+  passes 93, 54, 26, 14 and 6 (of 255), read from the attack table. Without it
+  a note falls at a constant rate from `releaseRateLo/Hi`, whose times are set
+  by hand and run from 1 to 70 frames. The curve drops loud notes sooner and
+  lets slow ones ring for as long as the chip does. The lowest sustain height
+  (a sixth of a bar) still holds while the gate is on. It adds about 70-80
+  analysis cycles a frame and assembles in all four RaistlinBars players.
+
+`scripts/test-spectrum-harmonics.js` checks all four, and the octave ghosts, on
 the assembled code.
 Measured there for three gated voices at volume 12, one analysis call costs
 about 1,300 cycles with octave ghosts and 1,900 (triangle) to 3,100 (noise)

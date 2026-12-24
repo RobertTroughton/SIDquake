@@ -59,7 +59,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const brk = (/BREAK:\s*(\d+)/i.exec(await mon.cmd('break ' + (syms.MusicFrameHandler + shift).toString(16))) || [])[1];
         await mon.cmd('x', 20000);
         const now = await ram();
-        const at = now[syms.frameCounter + shift] | now[syms.frame256Counter + shift] << 8;
+        // Signed: the counter reads $FFFF until its first tick.
+        const at = (now[syms.frameCounter + shift] | now[syms.frame256Counter + shift] << 8) << 16 >> 16;
         if (at >= from) throw new Error(`already at music frame ${at}: use a later --from`);
         // The monitor reads numbers as hex.
         const skip = async (n) => { if (n > 1) await mon.cmd(`ignore ${brk} ${(n - 1).toString(16)}`); await mon.cmd('x', 120000); };

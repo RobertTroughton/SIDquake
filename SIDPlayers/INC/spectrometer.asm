@@ -105,6 +105,9 @@ decayFallLoTab: .fill MAX_BAR_HEIGHT + 1, ((i << 5) & $ff) | $40
 //; swell and plucked notes bloom and ring like they sound. Level is held in
 //; bar units (8.8 fixed point), decay/release reuse the release-rate table
 //; (the real SID uses the same rate curve for both). ~80 cycles per voice.
+//;
+//; #define SPECTROMETER_ENVELOPE_CURVE replaces that straight fall with the
+//; SID's own (EnvFall).
 //; =============================================================================
 
 #if SPECTROMETER_ADSR
@@ -465,12 +468,16 @@ AnalyzeSingleVoice:
     lda (zpRegPtr), y
     and #$0f
     tay
+#if SPECTROMETER_ENVELOPE_CURVE
+    jsr EnvFall
+#else
     sec
     lda envLevelLo, x
     sbc releaseRateLo, y
     sta envLevelLo, x
     lda envLevelHi, x
     sbc releaseRateHi, y
+#endif
     bcc !hitSustain+
     cmp zpTempByte
     bcs !storeDecay+
@@ -553,6 +560,36 @@ EnvFreqToBar:
     sta envBar, y
     jmp EnvClaimBar
 
+#if SPECTROMETER_ENVELOPE_CURVE
+//; One frame of decay or release for voice X at rate nibble Y, on the SID's
+//; curve: it starts at the attack speed of the same nibble and halves (nearly)
+//; as the 8-bit envelope passes 93, 54, 26, 14 and 6. Out: the new level in A
+//; (high) and envLevelLo, carry clear if it fell past 0.
+.function envCurveLevel(counter) { .return round((counter + 1) * (MAX_BAR_HEIGHT + 1) / 256) }
+EnvFall:
+    lda attackRateHi, y
+    sta envFallHi + 1
+    lda attackRateLo, y
+    ldy envLevelHi, x
+    .for (var i = 0; i < 5; i++) {
+        cpy #envCurveLevel(List().add(93, 54, 26, 14, 6).get(i))
+        bcs envFallNow
+        lsr envFallHi + 1
+        ror
+    }
+envFallNow:
+    sta envFallLo + 1
+    sec
+    lda envLevelLo, x
+envFallLo:
+    sbc #$00
+    sta envLevelLo, x
+    lda envLevelHi, x
+envFallHi:
+    sbc #$00
+    rts
+#endif
+
 //; Gate off (or TEST on): ring the release down and keep claiming the bar
 //; the note was last played on (the live frequency registers may hold
 //; hard-restart garbage while the voice is parked).
@@ -561,7 +598,9 @@ EnvRelease:
     lda #ENV_RELEASE
     sta envPhase, x
     lda envLevelHi, x
-    ora envLevelLo, x
+#if !SPECTROMETER_ENVELOPE_CURVE
+    ora envLevelLo, x           //; (the curve's tail can take seconds below 1)
+#endif
     bne !ringing+
     rts
 !ringing:
@@ -569,12 +608,16 @@ EnvRelease:
     lda (zpRegPtr), y
     and #$0f
     tay
+#if SPECTROMETER_ENVELOPE_CURVE
+    jsr EnvFall
+#else
     sec
     lda envLevelLo, x
     sbc releaseRateLo, y
     sta envLevelLo, x
     lda envLevelHi, x
     sbc releaseRateHi, y
+#endif
     bcs !storeRel+
     lda #$00
     sta envLevelLo, x
