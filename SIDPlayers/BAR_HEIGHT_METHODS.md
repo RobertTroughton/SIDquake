@@ -79,7 +79,8 @@ lower. Each addition is its own define:
   high-pass together, has no slope. Resonance is not modelled. The cutoff comes
   from `$D416` alone; the 8580 curve is linear, and the 6581 one is a rough
   curve that has not been checked against a chip. The slope is chosen by eye.
-  It adds 50-200 analysis cycles a frame.
+  It adds 50-200 analysis cycles a frame. No player defines it because the
+  difference is hard to see, even side by side on a filter-heavy tune.
 
 `scripts/test-spectrum-harmonics.js` checks all three, and the octave ghosts, on
 the assembled code.

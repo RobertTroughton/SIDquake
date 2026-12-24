@@ -44,22 +44,6 @@
 
 .assert "the bars are whole char rows", MAX_BAR_HEIGHT, TOP_SPECTRUM_HEIGHT * 8 - 1
 
-#if BAR_PEAK_CAPS
-//; Peak caps (optional: #define BAR_PEAK_CAPS). Each bar carries a cap at the
-//; highest it has been: held CAP_HOLD frames, then falling half a cell every
-//; CAP_STEP frames until the bar meets it. It moves and is drawn in half cells,
-//; as one of two chars (a line in the lower or upper half), and only in cells
-//; above the bar's top one, so it never shares a cell with the bar. The chars
-//; look the same upside down, so the mirrored half uses them too. They are two
-//; the 1x2 font can't use (the lower half of char 126 would be a bar char).
-//; Chars 254 and 255 are not free: in VIC bank 3 the charset's last bytes are
-//; the CPU vectors.
-.const CAP_HOLD = 14
-.const CAP_STEP = TOP_SPECTRUM_HEIGHT > 8 ? 2 : 4
-.const CAP_CHAR = 126
-.const CAP_SLOTS = TOP_SPECTRUM_HEIGHT * 2     //; half cells, from the bottom; 0 = no cap
-#endif
-
 .function BarChar(i) {
 	.return i < 0 ? BAR_CHAR_BLANK : (i < 8 ? BAR_CHAR_FIRST + i : BAR_CHAR_FULL)
 }
@@ -76,11 +60,6 @@
 }
 
 RenderBars:
-#if BAR_PEAK_CAPS
-	//; One time for the whole redraw: the frame call can land inside it.
-	lda frameCounter
-	sta capNow
-#endif
 	lda currentScreenBuffer
 	beq !screen1+
 	jmp RenderToScreen0
@@ -125,11 +104,7 @@ fallJump:
 
 !same:
 	tax
-#if BAR_PEAK_CAPS
-	jmp caps
-#else
 	jmp colour
-#endif
 
 !rise:
 	lda riseEntry, x
@@ -155,52 +130,6 @@ drawn:
 		lda reflectionChars + (line * (8 << REFLECTION_SHIFT)), x
 		sta BarCell(screen, TOP_SPECTRUM_HEIGHT + BOTTOM_SPECTRUM_HEIGHT - 1 - line), y
 	}
-#endif
-
-#if BAR_PEAK_CAPS
-	//; Moves the bar's cap and redraws it if its cell changed. The bar is drawn
-	//; by now: a cap it has risen over is gone, one still above it has to be
-	//; blanked. X = the bar's height, kept.
-caps:
-	lda capOwnCell, x
-	cmp capSlot, y
-	bcc !above+
-	//; The bar's top is in the cap's cell or over it: the cap rides on it, unseen.
-	lda capAtHeight, x
-	sta capSlot, y
-	lda capNow
-	adc #CAP_HOLD - 1				//; carry set
-	sta capDue, y
-!hidden:
-	lda drawnCap, y
-	beq !done+
-	lda #$00
-	jmp redrawCap
-!above:
-	lda capNow
-	sec
-	sbc capDue, y
-	bpl !fall+
-	lda capSlot, y
-!drawn:
-	cmp drawnCap, y
-	beq !done+
-	jmp redrawCap
-	//; One half cell a redraw; the next is due from when this one was.
-!fall:
-	lda capDue, y
-	clc
-	adc #CAP_STEP
-	sta capDue, y
-	lda capSlot, y
-	sec
-	sbc #$01
-	sta capSlot, y
-	cmp capOwnCell, x
-	beq !hidden-
-	bne !drawn-
-!done:
-capDone:
 #endif
 
 	//; The fixed colour modes overwrite this instruction with a jmp to
@@ -245,42 +174,6 @@ rise: .for (var i = 0; i < TOP_SPECTRUM_HEIGHT; i++) {
 skipColour:
 	jmp next
 
-#if BAR_PEAK_CAPS
-	//; A = the cap's new half cell, 0 for none. Old caps at or below the bar's
-	//; top cell were drawn over by the bar.
-redrawCap:
-	stx capTop
-	sta capNew
-	lda capOwnCell, x
-	cmp drawnCap, y
-	bcs !draw+						//; also no old cap: it is 0
-	ldx drawnCap, y
-	CapCell(rowLo, rowHi, 0, BAR_CHAR_BLANK)
-#if BARS_MIRRORED
-	CapCell(mirrorLo, mirrorHi, 0, BAR_CHAR_BLANK + MIRROR_CHARS)
-#endif
-!draw:
-	ldx capNew
-	txa
-	sta drawnCap, y
-	beq !restore+
-	CapCell(rowLo, rowHi, 1, 0)
-#if BARS_MIRRORED
-	CapCell(mirrorLo, mirrorHi, 1, 0)
-#endif
-!restore:
-	ldx capTop
-	jmp capDone
-
-drawnCap:	.fill NUM_FREQUENCY_BARS, 0		//; the slot drawn in this buffer
-rowLo:		.fill CAP_SLOTS, <BarCell(screen, TOP_SPECTRUM_HEIGHT - 1 - (i >> 1))
-rowHi:		.fill CAP_SLOTS, >BarCell(screen, TOP_SPECTRUM_HEIGHT - 1 - (i >> 1))
-#if BARS_MIRRORED
-mirrorLo:	.fill CAP_SLOTS, <BarCell(screen, TOP_SPECTRUM_HEIGHT + (i >> 1))
-mirrorHi:	.fill CAP_SLOTS, >BarCell(screen, TOP_SPECTRUM_HEIGHT + (i >> 1))
-#endif
-#endif
-
 	KeepInPage(TOP_SPECTRUM_HEIGHT * 4)
 fallVectors:
 	.fillword TOP_SPECTRUM_HEIGHT, fall[i].draw
@@ -304,35 +197,6 @@ reflectionChars:
 	.fill REFLECTION_SIZE, BarChar((i >> REFLECTION_SHIFT) - (BOTTOM_SPECTRUM_HEIGHT * 8 - 7)) + (buffer + 1) * WATER_CHARS
 #endif
 }
-
-#if BAR_PEAK_CAPS
-//; Column Y of slot X's row: its cap, or a blank.
-.macro CapCell(lo, hi, cap, blank) {
-	lda lo, x
-	sta cell + 1
-	lda hi, x
-	sta cell + 2
-	.if (cap == 1) {
-		lda capChar, x
-	} else {
-		lda #blank
-	}
-cell:
-	sta $ffff, y
-}
-
-capNow:			.byte 0				//; frameCounter at the start of the redraw
-capTop:			.byte 0				//; the height of the bar being drawn
-capNew:			.byte 0
-capSlot:		.fill NUM_FREQUENCY_BARS, 0		//; each cap's half cell, and the frame it next falls
-capDue:			.fill NUM_FREQUENCY_BARS, 0
-//; By bar height: the half cell its top is in, and the upper one of that cell.
-	KeepInPage(MAX_BAR_HEIGHT + 1)
-capAtHeight:	.fill MAX_BAR_HEIGHT + 1, i >> 2
-	KeepInPage(MAX_BAR_HEIGHT + 1)
-capOwnCell:		.fill MAX_BAR_HEIGHT + 1, (i >> 2) | 1
-capChar:		.fill CAP_SLOTS, CAP_CHAR + (i & 1)
-#endif
 
 //; One row of a bar's column (row 0 at the top), and its mirror image.
 .macro BarRow(screen, row, carry) {
@@ -396,18 +260,6 @@ CommitBarColours:
 //; screens agree from the start, and sets up the colour mode. The player has
 //; already filled colour RAM for the fixed modes (1 and 2).
 InitBarRenderer:
-#if BAR_PEAK_CAPS
-	//; The cap chars take the bar style's width, from its one-pixel-high char.
-	ldx #15
-!glyph:
-	lda capGlyphRows, x
-	beq !row+
-	lda CHARSET_ADDRESS + BAR_CHAR_FIRST * 8 + 7
-!row:
-	sta CHARSET_ADDRESS + CAP_CHAR * 8, x
-	dex
-	bpl !glyph-
-#endif
 	ldx #NUM_FREQUENCY_BARS - 1
 !bar:
 	.for (var row = 0; row < TOP_SPECTRUM_HEIGHT; row++) {
@@ -476,11 +328,5 @@ InitBarRenderer:
 	dex
 	bpl !patch-
 	rts
-
-#if BAR_PEAK_CAPS
-capGlyphRows:
-	.byte 0, 0, 0, 0, 0, 1, 1, 0
-	.byte 0, 1, 1, 0, 0, 0, 0, 0
-#endif
 
 #endif // !GFX_DONOR

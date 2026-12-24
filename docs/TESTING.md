@@ -55,8 +55,7 @@ The rest:
   (`INC/barrender.asm`), assembled and run in the 6510 emulator on random bar
   heights: both screens match a full redraw, colour RAM matches the colour
   table, and no colour is written while the beam is in the spectrum
-  (`--cycles` prints the cost). It also runs the `BAR_PEAK_CAPS` builds
-  against a model of the caps.
+  (`--cycles` prints the cost).
 - `scripts/test-bar-motion.js`: `UpdateBars` in the same players, every height
   against every target (`--cycles` prints the cost).
 - `scripts/test-resid-engine.js`: the reSID engine the fast song-length scan

@@ -8,7 +8,7 @@
  * MusicFrameHandler, below the spectrum, so no picture is half drawn there.
  *
  *   node scripts/capture-frames.js export.prg outdir \
- *       [--asm=SIDPlayers/RaistlinBars/RaistlinBars.asm] [--define=BAR_PEAK_CAPS ...] \
+ *       [--asm=SIDPlayers/RaistlinBars/RaistlinBars.asm] [--define=SPECTROMETER_FILTER ...] \
  *       [--from=5000] [--shots=200] [--step=2]
  *
  * --from is a music frame, --step the frames between shots. Writes

@@ -12,9 +12,6 @@
 // checks the fixed colour modes never write colour RAM. The emulator's $D012
 // runs free, so CommitBarColours' read of it is pointed at a byte the test sets.
 //
-// With BAR_PEAK_CAPS the same cells also carry each bar's peak cap, checked
-// against a model of its hold and fall, with redraws one to three frames apart.
-//
 // Usage: node scripts/test-bar-renderer.js [--cycles]
 // --cycles prints what a redraw and a colour commit cost, without the VIC's
 // share. Requires java (KickAss) and public/sidquake.wasm.
@@ -37,9 +34,7 @@ const PLAYERS = [
 ];
 const BUILDS = [
     { name: 'live', defines: [], modes: [0, 1, 3] },
-    { name: 'baked', defines: ['SPECTROMETER_BAKED'], modes: [0, 2] },
-    { name: 'live with caps', caps: true, defines: ['BAR_PEAK_CAPS', 'SPECTROMETER_FILTER'], modes: [0, 1, 3] },
-    { name: 'baked with caps', caps: true, defines: ['SPECTROMETER_BAKED', 'BAR_PEAK_CAPS'], modes: [0] }
+    { name: 'baked', defines: ['SPECTROMETER_BAKED'], modes: [0, 2] }
 ];
 
 let failures = 0;
@@ -73,25 +68,6 @@ function cell(p, buffer, row, h) {
     if (row < p.top) return barChar(h - 8 * (p.top - 1 - row));
     const depth = row - p.top;                      // 0 at the water line
     return barChar((h >> p.reflectionShift) - 8 * depth - 1) + 10 * (buffer + 1);
-}
-
-// Peak caps, in half cells: riding unseen while the bar's top is in their cell or
-// over it, then held 14 frames and falling a half cell every 2 (tall players) or
-// 4 frames, at most one a redraw.
-const CAP_CHAR = 126;
-function moveCaps(p, caps, heights, now) {
-    heights.forEach((h, x) => {
-        const c = caps[x];
-        if (h >> 3 >= c.at >> 1) { c.at = h >> 2; c.due = now + 14; }
-        else if (now >= c.due) { c.at--; c.due += p.top > 8 ? 2 : 4; }
-    });
-}
-// The cap char for one cell, or null: only cells above the bar's top one, and
-// never the reflection.
-function capCell(p, row, h, at) {
-    const up = p.mirror && row >= p.top ? row - p.top : p.top - 1 - row;
-    if (up < 0 || at >> 1 !== up || up <= h >> 3) return null;
-    return CAP_CHAR + (at & 1);
 }
 
 (async () => {
@@ -133,18 +109,8 @@ function capCell(p, row, h, at) {
             const colours = Array.from({ length: max + 9 }, () => rand(16));
             write(table, colours);
             write(0xd800, new Uint8Array(1000).fill(0x55));
-            const vectors = Array.from({ length: 16 }, (_, i) => read(BANK + 0x3ff0 + i));
-            write(BANK + 0x3f00 + 15, [0x7e]);      // the style's one-pixel-high char
             call('InitBarRenderer');
-            if (build.caps) {
-                const glyphs = Array.from({ length: 16 }, (_, i) => read(BANK + 0x3800 + CAP_CHAR * 8 + i));
-                check(glyphs.join() === '0,0,0,0,0,126,126,0,0,126,126,0,0,0,0,0'
-                    && vectors.every((v, i) => read(BANK + 0x3ff0 + i) === v),
-                    `${what}: cap chars drawn, the end of the bank left alone`, glyphs.join());
-            }
 
-            const caps = Array.from({ length: 40 }, () => ({ at: 0, due: 0 }));
-            let frameCount = 0;
             let heights = new Array(40).fill(0), waves = new Array(40).fill(0);
             let wrongCells = 0, wrongColours = 0, early = 0, fixedWrites = 0, first = '';
             let renderCycles = 0, commitCycles = 0, commitMax = 0;
@@ -158,17 +124,13 @@ function capCell(p, row, h, at) {
                 });
                 waves = waves.map((w) => (rand(6) ? w : rand(4) * 8));
                 write(syms.barHeights, heights);
-                if (!build.name.startsWith('baked')) write(syms.barWaveMap, mode === 3 ? waves : new Array(40).fill(0));
+                if (build.name === 'live') write(syms.barWaveMap, mode === 3 ? waves : new Array(40).fill(0));
                 write(syms.currentScreenBuffer, [f & 1]);
-                const step = 1 + (rand(4) ? 0 : 1 + rand(2));
-                frameCount += step;
-                write(syms.frameCounter, [frameCount & 255]);
                 renderCycles += call('RenderBars');
                 const buffer = (f & 1) ^ 1;
                 const want = smooth(heights, max);
-                if (build.caps) moveCaps(p, caps, want, frameCount);
                 for (let x = 0; x < 40; x++) for (let row = 0; row < rows; row++) {
-                    const got = read(SCREENS[buffer] + (p.start + row) * 40 + x), c = (build.caps && capCell(p, row, want[x], caps[x].at)) || cell(p, buffer, row, want[x]);
+                    const got = read(SCREENS[buffer] + (p.start + row) * 40 + x), c = cell(p, buffer, row, want[x]);
                     if (got !== c && !wrongCells++) first = `frame ${f} bar ${x} row ${row} height ${want[x]}: ${got}, want ${c}`;
                 }
 

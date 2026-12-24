@@ -84,17 +84,6 @@ colour RAM at init, and `InitBarRenderer` patches the colour step out.
 lands during it starts the next one; cleared after, a redraw that ran past a
 frame call lost that frame.
 
-`BAR_PEAK_CAPS` (no shipped player defines it) adds a cap to each bar: held at
-the bar's peak for 14 frames, then falling half a cell every 2 frames (4 in
-spectra of 8 rows or fewer) until the bar meets it. Caps are two chars (126 and
-127, drawn into the charset by `InitBarRenderer` at the bar style's width) and
-only appear in cells above the bar's top one, so they never need a combined
-glyph. They take the bar's colour, appear in both halves of the mirror players
-and have no water reflection. In VICE (frame-profile.js, one tune each) caps
-cost about 3,500 cycles a redraw in RaistlinBars, which took it from 0.53 to
-0.49 redraws a frame, or 0.43 with `SPECTROMETER_FILTER` as well.
-RaistlinMirrorBars stayed at one a frame with both.
-
 `scripts/test-bar-renderer.js` and `scripts/test-bar-motion.js` (`npm test`)
 check the assembled renderer and bar motion in the 6510 emulator. In VICE,
 `scripts/bar-colour-timing.js` measures where the colour writes land,
