@@ -44,18 +44,7 @@ G*P were the organizer of successful parties such as &amp;lt;event id=445&amp;gt
 <AKA>Marmalade, Meanmaid, Merenneito, Zeemeermin, Viswijf</AKA>
 <CurrentlyUsedHandle>true</CurrentlyUsedHandle>
 <Scener><ID>13</ID>
-<Handles><Handle><ID>38324</ID>
-<Handle>Dimmare</Handle>
-<CurrentlyUsedHandle>false</CurrentlyUsedHandle>
-<HandleStory>Anagram of Mermaid. Used this handle when making music for Coine demos on the C64 and Atari 2600. Stopped using the handle when Shadow passed away.</HandleStory>
-<Scener><ID>13</ID>
-</Scener>
-<FreelanceFunctions><Function>Musician</Function>
-</FreelanceFunctions>
-</Handle>
-<Handle><ID>19</ID>
-</Handle>
-<Handle><ID>12916</ID>
+<Handles><Handle><ID>12916</ID>
 <Handle>Blade</Handle>
 <CurrentlyUsedHandle>false</CurrentlyUsedHandle>
 <HandleStory>Sounded cool at the time I guess.</HandleStory>
@@ -151,6 +140,17 @@ Poisson d'avril = April Fools' day in France.</HandleStory>
 <FreelanceFunctions><Function>Coder</Function>
 </FreelanceFunctions>
 </Handle>
+<Handle><ID>19</ID>
+</Handle>
+<Handle><ID>38324</ID>
+<Handle>Dimmare</Handle>
+<CurrentlyUsedHandle>false</CurrentlyUsedHandle>
+<HandleStory>Anagram of Mermaid. Used this handle when making music for Coine demos on the C64 and Atari 2600. Stopped using the handle when Shadow passed away.</HandleStory>
+<Scener><ID>13</ID>
+</Scener>
+<FreelanceFunctions><Function>Musician</Function>
+</FreelanceFunctions>
+</Handle>
 </Handles>
 </Scener>
 <FreelanceFunctions><Function>Coder</Function>
@@ -205,7 +205,7 @@ Beside that, 8580 was my first and true love. I've been loyal until now, and I'
 </Credits>
 <DownloadLinks><DownloadLink><Link>https://csdb.dk/getinternalfile.php/281769/Parasites.sid</Link>
 <CounterLink>https://csdb.dk/release/download.php?id=323832</CounterLink>
-<Downloads>153</Downloads>
+<Downloads>154</Downloads>
 <Status>Ok</Status>
 </DownloadLink>
 <DownloadLink><Link>https://csdb.dk/getinternalfile.php/281768/psych858o-parasites.prg</Link>
