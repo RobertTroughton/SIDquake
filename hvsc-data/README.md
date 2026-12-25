@@ -22,7 +22,7 @@ would simply be refused.
   fails the build with that instruction rather than deploying a site whose HVSC
   browser has nothing behind it.
 
-A version-suffixed name like `C64Music-85.7z` keeps it obvious which update is
+A version-suffixed name like `C64Music-86.7z` keeps it obvious which update is
 shipped, but the filename is not load-bearing: `scripts/extract-hvsc.js` picks
 up any `.7z`/`.zip` here, and the authoritative version number lives in
 `public/hvsc-index.json` (`--version` at index-build time), which drives the
@@ -31,11 +31,15 @@ up any `.7z`/`.zip` here, and the authoritative version number lives in
 ## Workflow after an HVSC update
 
 ```
-# 1. Replace the archive in this folder with the new one.
-# 2. Unpack it locally:
+# 1. Replace the archive in this folder with the complete HVSC .7z, minus the
+#    disk images, readme.1st and update/ (update.exe) in its C64Music/ root:
+#    everything in the archive is published under /HVSC/.
+7z d C64Music.7z "C64Music/*.d64" "C64Music/*.d71" "C64Music/*.d81" "C64Music/*.dfi" C64Music/readme.1st C64Music/update
+# 2. Delete any existing public/HVSC/ (extraction overwrites but never removes,
+#    so tunes HVSC moved or dropped would stay in the index), then unpack:
 npm run extract-hvsc -- --force        # -> public/HVSC/C64Music/... (gitignored)
 # 3. Rebuild the search index (reads public/HVSC + DOCUMENTS/STIL.txt):
-npm run build-hvsc-index -- --version 85   # -> public/hvsc-index.json
+npm run build-hvsc-index -- --version 86   # -> public/hvsc-index.json
 # 4. Commit the new archive + public/hvsc-index.json.
 ```
 

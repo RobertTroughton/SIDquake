@@ -26,7 +26,7 @@ GPL, so:
 | TSCrunch (JavaScript port) | — | Apache-2.0 (upstream); port credits Antonio Savona | Original algorithm © Antonio Savona | https://github.com/tonysavon/TSCrunch |
 | Exomizer | 3.1.3b0 (hg/git ba91318) | zlib | Magnus Lind | https://bitbucket.org/magli143/exomizer |
 | C64 KERNAL / BASIC / CHARGEN ROMs | VICE 3.10 | Proprietary (Commodore; rights held by Cloanto) — **not** covered by SIDquake's licence | Commodore International / Cloanto | see `roms/README.md` |
-| High Voltage SID Collection (SID tunes) | HVSC #85 | Free redistribution under the HVSC terms; individual tunes © their composers | HVSC Crew and composers | https://hvsc.c64.org/ (bundled `DOCUMENTS/HVSC.txt`) |
+| High Voltage SID Collection (SID tunes) | HVSC #86 | Free redistribution under the HVSC terms; individual tunes © their composers | HVSC Crew and composers | https://hvsc.c64.org/ (bundled `DOCUMENTS/HVSC.txt`) |
 
 ## Build-time only (not shipped to the browser)
 

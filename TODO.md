@@ -52,6 +52,14 @@ produces a wrong result or dead UI.
   still. The path is marked in place as waiting on the recordings — one per
   visualiser, made in an emulator — so it is not rewritten when they arrive.
 
+- **SID format v5 tunes don't load.** HVSC #86 ships 29 of them: multi-SID tunes
+  (4 to 10 chips) and FM OPL ones, named `*_4SID.sid`, `*_FM.sid` and so on. They
+  list in the browser with correct titles, but `wasm/libsidplayfp`'s `PSID.cpp`
+  and `wasm/c64_env.h` accept versions 1-4 only, so previewing one fails with an
+  error in the console. Upstream sidplayfp 3.3.0 supports v5. `public/psid.js`
+  also reads the v3/v4 meaning of flag bits 6-9 and bytes $7A/$7B, which v5
+  redefines. Spec: `DOCUMENTS/SID_file_format.txt` in the archive. [WASM]
+
 ## Analysis timing — run it in the background, then ask a better question
 
 **The problem.** Two separate slow passes, both unconditional, neither explained
@@ -391,7 +399,7 @@ a PRG.
 
 ## The listener product
 
-A self-hosted 61,157-tune mirror, full-collection search, a real
+A self-hosted 61,722-tune mirror, full-collection search, a real
 libsidplayfp player with sub-tunes, STIL commentary, a spectrum visualiser,
 per-tune share URLs and edge-rendered Open Graph unfurls
 (`netlify/edge-functions/tune-og.js`) all already exist. They are filed under an
