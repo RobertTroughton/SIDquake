@@ -13,6 +13,7 @@ python3 scripts/gen-roms-header.py
 
 em++ -O3 -std=c++17 \
   -fwasm-exceptions \
+  -Iwasm \
   -Iwasm/libsidplayfp \
   -I$LIB \
   -I$LIB/sidplayfp \

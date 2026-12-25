@@ -161,12 +161,13 @@ bool newEngine() {
         S.engine = new sidplayfp();
         S.engine->setRoms(ROM_KERNAL, ROM_BASIC, ROM_CHARGEN);
         S.builder = new ReSIDfpBuilder("SIDquake");
-        // One chip at a time, each from the rewound dither sequence, so every
-        // chip gets the same filter constants. The builder keeps its chips in
-        // a set ordered by address, so which one becomes chip 0 depends on
-        // the heap, and with constants that differed per chip a tune rendered
-        // differently depending on what the module had loaded before.
-        for (unsigned int i = 0; i < S.engine->info().maxsids(); i++) {
+        // As many chips as the tune has, one at a time, each from the rewound
+        // dither sequence, so every chip gets the same filter constants. The
+        // builder keeps its chips in a set ordered by address, so which one
+        // becomes chip 0 depends on the heap, and with constants that differed
+        // per chip a tune rendered differently depending on what the module had
+        // loaded before.
+        for (unsigned int i = 0; i < (unsigned int)S.sidCount; i++) {
             reSIDfp::FilterModelConfig6581::getInstance()->rewindDither();
             reSIDfp::FilterModelConfig8580::getInstance()->rewindDither();
             S.builder->create(1);

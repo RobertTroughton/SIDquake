@@ -68,7 +68,7 @@ See [SIDPlayers/BAR_HEIGHT_METHODS.md](SIDPlayers/BAR_HEIGHT_METHODS.md) for the
 - Full 6510 CPU emulation via WebAssembly for accurate analysis
 - Memory map visualization showing code vs data regions
 - SID register write tracking across all voices
-- Multi-SID chip detection (2SID, 3SID)
+- Multi-SID chip detection (up to 15 SIDs)
 - CIA timer analysis for non-standard play routines
 - Zero-page usage tracking
 

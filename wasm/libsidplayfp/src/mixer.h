@@ -28,6 +28,7 @@
 
 #include <stdint.h>
 
+#include <cmath>
 #include <vector>
 
 namespace libsidplayfp
@@ -67,7 +68,7 @@ public:
 
 public:
     /// Maximum number of supported SIDs
-    static constexpr unsigned int MAX_SIDS = 3;
+    static constexpr unsigned int MAX_SIDS = 15;
 
 private:
     static constexpr int_least32_t SCALE_FACTOR = 1 << 16;
@@ -158,6 +159,16 @@ private:
         for (int i = 0; i < Chips; i++)
             res += m_iSamples[i];
         return res * SCALE[Chips-1] / SCALE_FACTOR;
+    }
+
+    // Any number of chips, mono. More than a few loud ones overrun 16 bits.
+    int_least32_t monoMany() const
+    {
+        int_least32_t res = 0;
+        for (int_least32_t sample: m_iSamples)
+            res += sample;
+        const double mixed = res / std::sqrt(static_cast<double>(m_iSamples.size()));
+        return mixed > 32767. ? 32767 : mixed < -32768. ? -32768 : static_cast<int_least32_t>(mixed);
     }
 
     // Stereo mixing

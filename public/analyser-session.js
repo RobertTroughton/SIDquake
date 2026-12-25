@@ -6,6 +6,8 @@
 // The analyser CPU is one per module and separate from that module's audio
 // engine; each startTune() reinitialises it.
 
+import { musicEnd } from './psid.js';
+
 const PAL_CYCLES_PER_FRAME = 19656;    // 312 lines * 63 cycles
 const NTSC_CYCLES_PER_FRAME = 17095;   // 263 lines * 65 cycles
 // Raster frame rates the bar grid and the scan windows are timed on.
@@ -50,7 +52,7 @@ export function makeAnalyserApi(module) {
 // past $FFFF are dropped: sid_analyze refuses such a tune outright, and wrapping
 // them round would overwrite zero page.
 export function loadMusic(module, sidBytes, musicStart, loadAddress) {
-    const music = sidBytes.subarray(musicStart, musicStart + 0x10000 - loadAddress);
+    const music = sidBytes.subarray(musicStart, Math.min(musicEnd(sidBytes), musicStart + 0x10000 - loadAddress));
     if (!music.length) return;
     const ptr = module._malloc(music.length);
     module.HEAPU8.set(music, ptr);

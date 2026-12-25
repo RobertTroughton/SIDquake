@@ -20,7 +20,7 @@ static const double PAL_CLOCK  = 985248.0;
 static const double NTSC_CLOCK = 1022730.0;
 static const int PAL_CYCLES_PER_FRAME  = 19656;
 static const int NTSC_CYCLES_PER_FRAME = 17095;
-static const int MAX_SID_CHIPS = 3;
+static const int MAX_SID_CHIPS = psid5::MAX_SIDS;
 static const double DEFAULT_SAMPLE_RATE = 48000.0;
 
 // A generous init budget, ~20 s of C64 time. A typical player's init returns in
@@ -32,8 +32,7 @@ static const uint32_t INIT_CYCLES_MAX = 20000000;
 
 // Each chip's share of the mono mix, 65536 / sqrt(chips), as libsidplayfp's
 // mono mixer scales it.
-static const int32_t MIX_SCALE_2SID = 46341;
-static const int32_t MIX_SCALE_3SID = 37837;
+static int32_t mix_scale(int chips) { return (int32_t)lround(65536.0 / sqrt((double)chips)); }
 
 // audio_set_sampling_method's values.
 enum SamplingMethod { SAMPLING_FAST = 0, SAMPLING_INTERPOLATE = 1, SAMPLING_RESAMPLE = 2 };
@@ -60,12 +59,11 @@ struct ResidEngine {
     uint16_t songs;
     uint16_t startSong;
     uint32_t speed;        // bit per subtune: 0=VBI, 1=CIA
-    char     name[33];
-    char     author[33];
-    char     copyright[33];
+    char     name[psid5::TEXT_SIZE + 1];
+    char     author[psid5::TEXT_SIZE + 1];
+    char     copyright[psid5::TEXT_SIZE + 1];
+    uint16_t version;
     uint16_t flags;        // v2+ flags field
-    uint8_t  secondSIDAddr;
-    uint8_t  thirdSIDAddr;
 
     // Playback config
     double   clockFreq;
@@ -262,7 +260,7 @@ void ResidEngine::init(double rate) {
     loadAddress = 0; initAddress = 0; playAddress = 0;
     songs = 0; startSong = 0; speed = 0;
     name[0] = 0; author[0] = 0; copyright[0] = 0;
-    flags = 0; secondSIDAddr = 0; thirdSIDAddr = 0;
+    version = 0; flags = 0;
     clockFreq = PAL_CLOCK;
     sampleRate = rate > 0 ? rate : DEFAULT_SAMPLE_RATE;
     cyclesPerFrame = PAL_CYCLES_PER_FRAME;
@@ -284,7 +282,8 @@ void ResidEngine::init(double rate) {
 int ResidEngine::loadSid(const uint8_t* data, int length) {
     // The analyser's checks and resolved addresses (c64env::parse_psid); RSID
     // is accepted here. Errors as there: -1 too short, -2 not a SID, -4 bad
-    // version, -5 bad data offset, -7 does not fit in 64K, -8 MUS data.
+    // version, -5 bad data offset, -7 does not fit in 64K, -8 MUS data, -9 a
+    // chip layout v5 does not allow.
     c64env::Psid h;
     const int parsed = c64env::parse_psid(data, length < 0 ? 0 : (uint32_t)length, h);
     if (parsed < 0) return parsed;
@@ -295,12 +294,14 @@ int ResidEngine::loadSid(const uint8_t* data, int length) {
     songs       = h.songs;
     startSong   = h.startSong;
     speed       = h.speed;
+    version     = h.version;
     flags       = h.flags;
-    secondSIDAddr = h.secondSidByte;
-    thirdSIDAddr  = h.thirdSidByte;
-    memcpy(name, data + 0x16, 32); name[32] = 0;
-    memcpy(author, data + 0x36, 32); author[32] = 0;
-    memcpy(copyright, data + 0x56, 32); copyright[32] = 0;
+    const psid5::Text text = psid5::find_text(version, (const char*)data + 0x16);
+    char* const fields[] = { name, author, copyright };
+    for (int i = 0; i < 3; i++) {
+        memcpy(fields[i], text.at[i], text.length[i]);
+        fields[i][text.length[i]] = 0;
+    }
 
     isNTSC = c64env::is_ntsc(flags);
     clockFreq = isNTSC ? NTSC_CLOCK : PAL_CLOCK;
@@ -308,10 +309,7 @@ int ResidEngine::loadSid(const uint8_t* data, int length) {
 
     sidCount = 1;
     sidAddress[0] = c64io::SID_BASE;
-    for (uint8_t b : { secondSIDAddr, thirdSIDAddr }) {
-        const uint16_t addr = c64env::sid_address(b);
-        if (addr) sidAddress[sidCount++] = addr;
-    }
+    for (int i = 0; i < h.extraSidCount; i++) sidAddress[sidCount++] = h.extraSids[i];
 
     // The KERNAL stubs first, then the tune over them, so a tune that occupies
     // any of those addresses keeps its own bytes.
@@ -323,9 +321,9 @@ int ResidEngine::loadSid(const uint8_t* data, int length) {
     // Each chip's model from the header. The sampling method audio_init or
     // audio_set_sampling_method chose is kept: the song-length scan's fast
     // option sets it before loading.
-    chipModel = c64env::chip_model(flags, 0);
+    chipModel = c64env::chip_model(version, flags, 0);
     for (int i = 0; i < sidCount; i++) {
-        chipModels[i] = c64env::chip_model(flags, i) == 8580 ? reSID::MOS8580 : reSID::MOS6581;
+        chipModels[i] = c64env::chip_model(version, flags, i) == 8580 ? reSID::MOS8580 : reSID::MOS6581;
         sidPowerOn(i);
     }
 
@@ -416,7 +414,7 @@ int ResidEngine::generate(int16_t* buffer, int numSamples) {
         // Mix any further chips into the same output buffer, each scaled by
         // 1/sqrt(chips), with saturation.
         if (sidCount > 1) {
-            const int32_t scale = sidCount == 2 ? MIX_SCALE_2SID : MIX_SCALE_3SID;
+            const int32_t scale = mix_scale(sidCount);
             for (int s = 0; s < generated; s++) {
                 buffer[totalGenerated + s] = (int16_t)((buffer[totalGenerated + s] * scale) >> 16);
             }
@@ -451,9 +449,9 @@ int ResidEngine::generate(int16_t* buffer, int numSamples) {
 // header's model for each chip, as in sidplayfp_audio.cpp.
 void ResidEngine::setModel(int model) {
     const bool forced = model == 6581 || model == 8580;
-    chipModel = forced ? model : c64env::chip_model(flags, 0);
+    chipModel = forced ? model : c64env::chip_model(version, flags, 0);
     for (int i = 0; i < sidCount; i++) {
-        const int m = forced ? model : c64env::chip_model(flags, i);
+        const int m = forced ? model : c64env::chip_model(version, flags, i);
         chipModels[i] = m == 8580 ? reSID::MOS8580 : reSID::MOS6581;
         sid[i].set_chip_model(chipModels[i]);
     }

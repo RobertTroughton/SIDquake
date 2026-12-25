@@ -37,6 +37,8 @@ The rest:
 - `scripts/test-analyser-edge-cases.js`, `scripts/test-shadow-detect.js`: PSID
   header rules, play-address-0 tunes and the shadow scan, on tunes the tests
   build from a few bytes of 6502 (`scripts/lib/psid-asm.js`).
+- `scripts/test-psid-v5.js`: SID format v5 in every header reader and both
+  engines: chip layouts, text fields, embedded song lengths, the FM flag.
 - `scripts/test-loop-detect.js`, `scripts/test-song-end.js`,
   `scripts/test-bake-cache.js`, `scripts/test-vu-visibility.js`: song length,
   loop and bake decisions (see [`ANALYSIS.md`](ANALYSIS.md)).

@@ -39,14 +39,9 @@ const CHECK_CALLS = 2000;       // play calls between looks at rate and free RAM
 const YIELD_MS = 40;
 
 const SID_SLOTS = 48;           // $20-byte slots: 32 in $D400-$D7FF, 16 in $DE00-$DFFF
+const SID_SLOTS_DF00 = 40;      // $DF00-$DFFF: an FM tune's OPL chip
 const slotAddress = (i) => (i < 32 ? 0xD400 + i * 0x20 : 0xDE00 + (i - 32) * 0x20);
-// The slot a v3/v4 header's extra SID address names, or -1 for one the PSID
-// spec does not allow (even values in $42-$7F and $E0-$FE only).
-function headerSlot(address) {
-    const b = (address >> 4) & 0xff;
-    if (!address || (b & 1) || !((b >= 0x42 && b <= 0x7F) || (b >= 0xE0 && b <= 0xFE))) return -1;
-    return address >= 0xDE00 ? 32 + ((address - 0xDE00) >> 5) : (address - 0xD400) >> 5;
-}
+const slotOf = (address) => (address >= 0xDE00 ? 32 + ((address - 0xDE00) >> 5) : (address - 0xD400) >> 5);
 
 function hasRoomForPlayer(written, loadAddress, endAddress) {
     for (const [lo, hi] of CODE_RAM) {
@@ -88,7 +83,7 @@ export async function mapMemory(module, sidBytes, options = {}) {
     const lastCycles = module.cwrap('cpu_get_last_execution_cycles', 'number', []);
     const chipUsed = module.cwrap('cpu_get_sid_chip_used', 'number', ['number']);
     const clearChips = module.cwrap('cpu_reset_sid_chip_usage', null, []);
-    const endAddress = Math.min(0x10000, h.loadAddress + sidBytes.length - h.musicStart);
+    const endAddress = Math.min(0x10000, h.loadAddress + h.musicEnd - h.musicStart);
 
     const written = new Uint8Array(0x10000);
     const playWritten = new Uint8Array(0x10000);
@@ -96,10 +91,7 @@ export async function mapMemory(module, sidBytes, options = {}) {
     const regWrites = new Uint32Array(0x20);
     const chips = new Uint8Array(SID_SLOTS);
     chips[0] = 1;                                  // every C64 has one at $D400
-    for (const a of [h.secondSidAddress, h.thirdSidAddress]) {
-        const slot = headerSlot(a);
-        if (slot >= 0) chips[slot] = 1;
-    }
+    for (const a of h.extraSidAddresses) chips[slotOf(a)] = 1;
     const out = {
         callsPerFrameBySong: {}, numCallsPerFrame: 1, requiredCallsPerFrame: 1,
         ciaTimerDetected: false, ciaTimerValue: 0,
@@ -179,7 +171,7 @@ export async function mapMemory(module, sidBytes, options = {}) {
 
         collect(true);
         collectSidWrites();
-        for (let s = 0; s < SID_SLOTS; s++) if (chipUsed(s)) chips[s] = 1;
+        for (let s = 0; s < (h.needsFm ? SID_SLOTS_DF00 : SID_SLOTS); s++) if (chipUsed(s)) chips[s] = 1;
         rate = timing();
         out.callsPerFrameBySong[subtune] = rate.calls;
         out.requiredCallsPerFrame = Math.max(out.requiredCallsPerFrame, rate.calls);

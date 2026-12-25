@@ -20,7 +20,9 @@ Hardware-SID builders and file-based utilities that make no sense in WASM:
 - `src/utils/STILview/`, `src/utils/SidDatabase.*`, `src/utils/iniParser.*`
 - autotools build system (`configure`, `Makefile.am`, ...)
 
-## Local modifications (marked with `__EMSCRIPTEN__` guards)
+## Local modifications
+
+The first is under `__EMSCRIPTEN__` guards.
 
 1. `src/builders/residfp-builder/residfp/FilterModelConfig6581.cpp` and
    `FilterModelConfig8580.cpp`: the filter-table precomputation upstream runs
@@ -33,6 +35,12 @@ Hardware-SID builders and file-based utilities that make no sense in WASM:
    another got different constants. `sidplayfp_audio.cpp` builds a new engine
    for every load and subtune and rewinds the sequence first, which makes a
    render depend only on the tune (`scripts/test-render-determinism.js`).
+3. `src/sidtune/PSID.cpp`: accepts SID file format v5 (chip layout, text area,
+   embedded song lengths), with the rules from `wasm/psid_v5.h`.
+4. `src/mixer.h`, `src/mixer.cpp`: `MAX_SIDS` is 15, and more than three chips are
+   mixed by `monoMany()`, in mono and with saturation. `SimpleMixer`, which this
+   build does not use, still handles three.
+5. `src/player.cpp`: `config()` installs the chips after the third.
 
 ## Generated headers (hand-maintained, normally produced by autotools)
 

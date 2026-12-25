@@ -8,7 +8,7 @@ One engine, libsidplayfp, fed into one AudioWorklet.
 - Exports the `audio_*` API `sid-playback.js` drives
 - Full C64 environment from vendored `wasm/libsidplayfp/` (2.16.1): cycle-exact
   6510 + CIA + VIC-II, real KERNAL/BASIC/CHARGEN ROMs (embedded via `wasm/roms_data.h`,
-  sources in `roms/`), reSIDfp SID emulation (nonlinear 6581 filter, 2SID/3SID)
+  sources in `roms/`), reSIDfp SID emulation (nonlinear 6581 filter, up to 15 SIDs)
 - Correctly plays RSID tunes, main-loop/NMI digi players and raster-timed code
 - Built by `scripts/build-sidplayfp-wasm.sh` or the second emcc step in `0-build.bat`
 - Built with `-fwasm-exceptions` (libsidplayfp throws, e.g. on a JAM): a
@@ -17,6 +17,14 @@ One engine, libsidplayfp, fed into one AudioWorklet.
   Safari 15.2 or later)
 
 libsidplayfp uses its own reSIDfp, not `wasm/resid/`.
+
+**SID file format v5** (HVSC #86 on) allows 15 SID chips, longer text fields,
+song lengths embedded after the tune's data, and tunes for an FM OPL chip.
+`wasm/psid_v5.h` holds those rules for all the C++ readers, `public/psid.js` for
+the JS ones, and `scripts/test-psid-v5.js` checks they agree. Output is mono, so
+v5's panning fields are ignored. FM is not emulated: such a tune plays its SID
+part only, and `SIDPlayback.needsFm()` says so. Each reSIDfp chip costs about the
+same, so a tune with ten of them needs a fast machine to keep up.
 
 **`sid_audio.cpp`** (in `sidquake.wasm`) is a lightweight reSID engine with the
 same `audio_*` API. It no longer plays tunes to the listener. It renders audio

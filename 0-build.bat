@@ -148,6 +148,7 @@ REM Keep sources and flags in sync with scripts/build-sidplayfp-wasm.sh
 set LIBFP=wasm\libsidplayfp\src
 call em++ -O3 -std=c++17 ^
     -fwasm-exceptions ^
+    -Iwasm ^
     -Iwasm\libsidplayfp ^
     -I%LIBFP% ^
     -I%LIBFP%\sidplayfp ^

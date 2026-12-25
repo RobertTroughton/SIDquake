@@ -451,6 +451,9 @@ bool Player::config(const SidConfig &cfg, bool force)
             if (thirdSidAddress != 0)
                 addresses.push_back(thirdSidAddress);
 
+            for (int i = 3; i < tuneInfo->sidChips(); i++)
+                addresses.push_back(tuneInfo->sidChipBase(i));
+
             // SID emulation setup (must be performed before the
             // environment setup call)
             sidCreate(cfg.sidEmulation, cfg.defaultSidModel, cfg.digiBoost, cfg.forceSidModel, addresses);

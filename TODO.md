@@ -52,13 +52,11 @@ produces a wrong result or dead UI.
   still. The path is marked in place as waiting on the recordings — one per
   visualiser, made in an emulator — so it is not rewritten when they arrive.
 
-- **SID format v5 tunes don't load.** HVSC #86 ships 29 of them: multi-SID tunes
-  (4 to 10 chips) and FM OPL ones, named `*_4SID.sid`, `*_FM.sid` and so on. They
-  list in the browser with correct titles, but `wasm/libsidplayfp`'s `PSID.cpp`
-  and `wasm/c64_env.h` accept versions 1-4 only, so previewing one fails with an
-  error in the console. Upstream sidplayfp 3.3.0 supports v5. `public/psid.js`
-  also reads the v3/v4 meaning of flag bits 6-9 and bytes $7A/$7B, which v5
-  redefines. Spec: `DOCUMENTS/SID_file_format.txt` in the archive. [WASM]
+- **FM OPL tunes play without their FM part.** HVSC #86 has 18, named `*_FM.sid`
+  (v5 flags bit 11). They load, play whatever they send to the SID, and the HVSC
+  browser and Studio say the FM chip isn't emulated; a few are close to silent.
+  Playing them needs a YM3526/YM3812 emulator in `sidplayfp.wasm`, mapped at
+  `$DF00` and mixed with the SIDs. [WASM]
 
 ## Analysis timing — run it in the background, then ask a better question
 

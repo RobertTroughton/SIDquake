@@ -4043,7 +4043,9 @@ class UIController {
 
         this.elements.fileSize.textContent = `${header.fileSize} bytes`;
         this.elements.clockType.textContent = header.clockType;
-        this.elements.sidModel.textContent = header.sidModel;
+        // v5 flags bit 11: the tune also drives an FM OPL chip.
+        const needsFm = header.version >= 5 && (header.flags & 0x800);
+        this.elements.sidModel.textContent = header.sidModel + (needsFm ? ' + FM (not emulated)' : '');
 
         // Always show the modified memory count.
         this.updateModifiedMemoryCount();

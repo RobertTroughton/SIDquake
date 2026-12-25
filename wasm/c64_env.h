@@ -11,6 +11,7 @@
 #include <initializer_list>
 
 #include "cpu6510_core.h"
+#include "psid_v5.h"
 
 namespace c64env {
 
@@ -26,8 +27,10 @@ struct Psid {
     uint16_t startSong;
     uint32_t speed;            // bit per subtune: 0 = vsync, 1 = CIA timer
     uint16_t flags;            // v2+, else 0
-    uint8_t  secondSidByte;    // v3+, else 0
-    uint8_t  thirdSidByte;     // v4+, else 0
+    uint8_t  secondSidByte;    // v3+, else 0; the chip layout in v5
+    uint8_t  thirdSidByte;     // v4+, else 0; the second chip's address in v5
+    uint16_t extraSids[psid5::MAX_SIDS - 1];   // every chip after the one at $D400
+    int      extraSidCount;
     uint32_t musicStart;       // file offset of the first byte loaded
     uint32_t musicSize;        // bytes loaded at loadAddress
 };
@@ -39,9 +42,17 @@ enum ParseError {
     ERR_DATA_OFFSET = -5,
     ERR_TOO_LONG    = -7,      // does not fit in 64K at its load address
     ERR_MUS         = -8,      // PSID flag bit 0: the data is Sidplayer MUS, not code
+    ERR_SID_LAYOUT  = -9,      // v5: a chip layout the spec says to refuse
 };
 
 inline uint16_t be16(const uint8_t* p) { return (uint16_t)((p[0] << 8) | p[1]); }
+
+// Base address of the SID a v3/v4 header byte names ($Dxx0), or 0 when the
+// byte names none: the PSID spec allows even values in $42-$7F and $E0-$FE.
+inline uint16_t sid_address(uint8_t b) {
+    if ((b & 1) || !((b >= 0x42 && b <= 0x7F) || (b >= 0xE0 && b <= 0xFE))) return 0;
+    return (uint16_t)(0xD000 | (b << 4));
+}
 
 // Parse and check a PSID/RSID file. Returns 0, or a ParseError.
 inline int parse_psid(const uint8_t* data, uint32_t size, Psid& h) {
@@ -52,7 +63,7 @@ inline int parse_psid(const uint8_t* data, uint32_t size, Psid& h) {
     memset(&h, 0, sizeof(h));
     h.rsid = !psid;
     h.version = be16(data + 0x04);
-    if (h.version < 1 || h.version > 4) return ERR_VERSION;
+    if (h.version < 1 || h.version > 5) return ERR_VERSION;
     if (h.version >= 2 && size < 0x7C) return ERR_TOO_SHORT;
 
     const uint16_t dataOffset = be16(data + 0x06);
@@ -70,6 +81,21 @@ inline int parse_psid(const uint8_t* data, uint32_t size, Psid& h) {
     if (h.version >= 4) h.thirdSidByte = data[0x7B];
     if (psid && (h.flags & 0x01)) return ERR_MUS;
 
+    if (h.version >= 5) {
+        h.extraSidCount = psid5::extra_sids(h.secondSidByte, h.thirdSidByte, h.flags, h.extraSids);
+        if (h.extraSidCount < 0) return ERR_SID_LAYOUT;
+    } else {
+        for (uint8_t b : { h.secondSidByte, h.thirdSidByte }) {
+            const uint16_t addr = sid_address(b);
+            if (addr) h.extraSids[h.extraSidCount++] = addr;
+        }
+    }
+
+    // Embedded song lengths follow the tune's data and are not part of it.
+    const uint32_t lengths = psid5::song_lengths_size(h.version, h.flags, h.songs);
+    if (lengths && dataOffset + lengths >= size) return ERR_DATA_OFFSET;
+    size -= lengths;
+
     // A load address of 0 means the data starts with it, little-endian.
     h.musicStart = dataOffset;
     if (h.loadAddress == 0) {
@@ -85,20 +111,14 @@ inline int parse_psid(const uint8_t* data, uint32_t size, Psid& h) {
 
 inline bool is_ntsc(uint16_t flags) { return (flags & 0x0C) == 0x08; }
 
-// Base address of the SID a v3/v4 header byte names ($Dxx0), or 0 when the
-// byte names none: the PSID spec allows even values in $42-$7F and $E0-$FE.
-inline uint16_t sid_address(uint8_t b) {
-    if ((b & 1) || !((b >= 0x42 && b <= 0x7F) || (b >= 0xE0 && b <= 0xFE))) return 0;
-    return (uint16_t)(0xD000 | (b << 4));
-}
-
-// 6581 or 8580 for chip 0, 1 or 2, from the model bits of the flags (4-5 for
-// the first chip, 6-7 and 8-9 for the others). "Either" (11) and "unknown"
-// (00) on the first chip are 6581; on the others, unknown is the first's.
-inline int chip_model(uint16_t flags, int chip) {
+// 6581 or 8580 for each chip, from the model bits of the flags (4-5 for the
+// first chip, 6-7 and 8-9 for the second and third). "Either" (11) and
+// "unknown" (00) on the first chip are 6581; on the others, unknown is the
+// first's. In v5 every chip has the first's model.
+inline int chip_model(uint16_t version, uint16_t flags, int chip) {
     auto decode = [](int bits, int fallback) { return bits == 2 ? 8580 : bits == 1 ? 6581 : fallback; };
     const int first = decode((flags >> 4) & 3, 6581);
-    if (chip == 0) return first;
+    if (chip == 0 || version >= 5) return first;
     return decode((flags >> (chip == 1 ? 6 : 8)) & 3, first);
 }
 

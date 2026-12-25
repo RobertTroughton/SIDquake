@@ -143,7 +143,8 @@ export function analyzeShadow(module, sidBytes, opts) {
     const api = makeAnalyserApi(module);
     const { loadAddress } = opts;
     const numChips = Math.min(Math.max(opts.numChips || 1, 1), MAX_SHADOW_CHIPS);
-    const musicLen = sidBytes.length - parseSidHeader(sidBytes).musicStart;
+    const header = parseSidHeader(sidBytes);
+    const musicLen = header.musicEnd - header.musicStart;
     const { subtune = 0 } = opts;
     const subtunes = [subtune, ...(opts.subtunes || []).filter((s) => s !== subtune)];
 

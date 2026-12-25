@@ -22,6 +22,8 @@
 
 #include "PSID.h"
 
+#include "psid_v5.h"
+
 #include <cstring>
 #include <string>
 #include <memory>
@@ -40,7 +42,7 @@ constexpr int PSID_MAXSTRLEN = 32;
 // Header has been extended for 'RSID' format
 // The following changes are present:
 //     id = 'RSID'
-//     version = 2, 3 or 4
+//     version = 2, 3, 4 or 5
 //     play, load and speed reserved 0
 //     psidspecific flag is called C64BASIC flag
 //     init cannot be under ROMS/IO memory area
@@ -50,7 +52,7 @@ constexpr int PSID_MAXSTRLEN = 32;
 struct psidHeader           // all values are big-endian
 {
     uint32_t id;                   // 'PSID' or 'RSID' (ASCII)
-    uint16_t version;              // 1, 2, 3 or 4
+    uint16_t version;              // 1, 2, 3, 4 or 5
     uint16_t data;                 // 16-bit offset to binary data in file
     uint16_t load;                 // 16-bit C64 address to load file to
     uint16_t init;                 // 16-bit C64 address of init subroutine
@@ -59,6 +61,7 @@ struct psidHeader           // all values are big-endian
     uint16_t start;                // start song out of [1..256]
     uint32_t speed;                // 32-bit speed info
                                    // bit: 0=50 Hz, 1=CIA 1 Timer A (default: 60 Hz)
+                                   // see psid5::find_text for version 5
     char name[PSID_MAXSTRLEN];     // ASCII strings, 31 characters long and
     char author[PSID_MAXSTRLEN];   // terminated by a trailing zero
     char released[PSID_MAXSTRLEN]; //
@@ -161,6 +164,16 @@ SidTuneBase* PSID::load(buffer_t& dataBuf)
     psidHeader pHeader;
     readHeader(dataBuf, pHeader);
 
+    // Embedded song lengths follow the C64 data and are not part of it.
+    const uint32_t lengths = pHeader.version >= 2
+        ? psid5::song_lengths_size(pHeader.version, pHeader.flags, pHeader.songs) : 0;
+    if (lengths)
+    {
+        if (pHeader.data + lengths >= dataBuf.size())
+            throw loadError(ERR_TRUNCATED);
+        dataBuf.resize(dataBuf.size() - lengths);
+    }
+
     std::unique_ptr<PSID> tune(new PSID());
     tune->tryLoad(pHeader);
 
@@ -223,6 +236,7 @@ void PSID::tryLoad(const psidHeader &pHeader)
        case 2:
        case 3:
        case 4:
+       case 5:
            break;
        default:
            throw loadError(TXT_UNKNOWN_PSID);
@@ -236,6 +250,7 @@ void PSID::tryLoad(const psidHeader &pHeader)
        case 2:
        case 3:
        case 4:
+       case 5:
            break;
        default:
            throw loadError(TXT_UNKNOWN_RSID);
@@ -310,7 +325,19 @@ void PSID::tryLoad(const psidHeader &pHeader)
         info->m_relocStartPage = pHeader.relocStartPage;
         info->m_relocPages     = pHeader.relocPages;
 
-        if (pHeader.version >= 3)
+        if (pHeader.version >= 5)
+        {
+            uint16_t addresses[psid5::MAX_SIDS - 1];
+            const int extra = psid5::extra_sids(pHeader.sidChipBase2, pHeader.sidChipBase3, flags, addresses);
+            if (extra < 0)
+                throw loadError(ERR_INVALID);
+            for (int i = 0; i < extra; i++)
+            {
+                info->m_sidChipAddresses.push_back(addresses[i]);
+                info->m_sidModels.push_back(info->m_sidModels[0]);
+            }
+        }
+        else if (pHeader.version >= 3)
         {
             if (validateAddress(pHeader.sidChipBase2))
             {
@@ -351,9 +378,9 @@ void PSID::tryLoad(const psidHeader &pHeader)
     convertOldStyleSpeedToTables(speed, clock);
 
     // Copy info strings.
-    info->m_infoString.push_back(std::string(pHeader.name, PSID_MAXSTRLEN));
-    info->m_infoString.push_back(std::string(pHeader.author, PSID_MAXSTRLEN));
-    info->m_infoString.push_back(std::string(pHeader.released, PSID_MAXSTRLEN));
+    const psid5::Text text = psid5::find_text(pHeader.version, pHeader.name);
+    for (int i = 0; i < 3; i++)
+        info->m_infoString.push_back(std::string(text.at[i], text.length[i]));
 
     if (musPlayer)
         throw loadError("Compute!'s Sidplayer MUS data is not supported yet"); // TODO

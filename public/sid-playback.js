@@ -58,6 +58,7 @@ class SIDPlayback {
         this._sidModel = 6581;
         this._headerModel = 6581;
         this._sidCount = 1;
+        this._needsFm = false;
         this._isNTSC = false;
 
         this._loadAddress = 0;
@@ -533,14 +534,19 @@ class SIDPlayback {
     _parseSIDHeader(data) {
         const H = SIDPlayback.PSID;
         this._headerModel = 6581;
+        this._needsFm = false;
         if (data.length < H.V1_HEADER_SIZE) return;
         const be16 = (o) => (data[o] << 8) | data[o + 1];
         const dataOffset = be16(H.DATA_OFFSET);
         let loadAddr = be16(H.LOAD);
         this._initAddress = be16(H.INIT);
         this._playAddress = be16(H.PLAY);
+        const version = be16(H.VERSION);
+        const v5Flags = version >= 5 ? be16(H.FLAGS) : 0;
+        this._needsFm = (v5Flags & H.FLAG_FM) !== 0;
         const musicData = data.subarray(dataOffset);
         let musicLen = data.length - dataOffset;
+        if (v5Flags & H.FLAG_SONG_LENGTHS) musicLen -= be16(H.SONGS) * H.SONG_LENGTH_SIZE;
         if (loadAddr === 0 && musicLen >= 2) {
             loadAddr = musicData[0] | (musicData[1] << 8);
             musicLen -= 2;
@@ -552,7 +558,6 @@ class SIDPlayback {
         // v2+ flags word: bits 4-5 are the first chip's model (00 unknown,
         // 01 6581, 10 8580, 11 either). Same mapping the engines use - only an
         // explicit 8580 is one; unknown and "either" play as a 6581.
-        const version = be16(H.VERSION);
         if (version >= 2 && data.length >= H.FLAGS + 2) {
             const flags = be16(H.FLAGS);
             if (((flags >> H.MODEL_SHIFT) & H.MODEL_MASK) === H.MODEL_8580) this._headerModel = 8580;
@@ -568,6 +573,8 @@ class SIDPlayback {
     getSIDModel()     { return this._sidModel; }
     getHeaderModel()  { return this._headerModel; }
     getSIDCount()     { return this._sidCount; }
+    /** The tune also drives an FM OPL chip, which the engine doesn't emulate. */
+    needsFm()         { return this._needsFm; }
     isNTSC()          { return this._isNTSC; }
     getLoadAddress()  { return this._loadAddress; }
     getInitAddress()  { return this._initAddress; }
@@ -619,7 +626,8 @@ SIDPlayback.INT16_SCALE = 32768;
 // a classic script, and those would share the page's global scope.
 SIDPlayback.PSID = Object.freeze({
     VERSION: 0x04, DATA_OFFSET: 0x06, LOAD: 0x08, INIT: 0x0A, PLAY: 0x0C,
-    FLAGS: 0x76, V1_HEADER_SIZE: 0x76,
+    SONGS: 0x0E, FLAGS: 0x76, V1_HEADER_SIZE: 0x76,
+    FLAG_SONG_LENGTHS: 0x400, FLAG_FM: 0x800, SONG_LENGTH_SIZE: 4,   // v5
     MODEL_SHIFT: 4, MODEL_MASK: 3, MODEL_8580: 2,
 });
 

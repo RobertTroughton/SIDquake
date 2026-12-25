@@ -62,25 +62,13 @@ function parseArgs(argv) {
     return { flags };
 }
 
-function readNullString(buf, offset, length) {
-    const end = Math.min(offset + length, buf.length);
-    let s = '';
-    for (let i = offset; i < end; i++) {
-        const b = buf[i];
-        if (b === 0) break;
-        s += String.fromCharCode(b);
-    }
-    return s.trim();
-}
-
 function parseSidHeader(buf) {
     if (buf.length < 0x76) return null;
     const magic = buf.toString('ascii', 0, 4);
     if (magic !== 'PSID' && magic !== 'RSID') return null;
+    const [t, a, r] = readSidStrings(buf).map((s) => s.trim());
     return {
-        t: readNullString(buf, 0x16, 32),
-        a: readNullString(buf, 0x36, 32),
-        r: readNullString(buf, 0x56, 32),
+        t, a, r,
         rsid: magic === 'RSID',
     };
 }
@@ -215,7 +203,11 @@ function detectVersion(root) {
     return null;
 }
 
-function main() {
+let readSidStrings;   // from public/psid.js, an ES module
+
+async function main() {
+    ({ readSidStrings } = await import('../public/psid.js'));
+
     if (!fs.existsSync(ROOT)) {
         console.error(`HVSC root not found: ${ROOT}`);
         console.error(`Extract HVSC into public/HVSC/ (so public/HVSC/C64Music exists) `
@@ -277,4 +269,4 @@ function main() {
         + `in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
 
-main();
+main().catch((err) => { console.error(err); process.exit(1); });

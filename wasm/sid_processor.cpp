@@ -23,6 +23,7 @@ static constexpr uint8_t ACCESS_WRITE   = 0x04;
 static constexpr int SID_SLOTS_D400 = 32;
 static constexpr int SID_SLOT_COUNT = 48;
 static constexpr int SID_SLOT_SHIFT = 5;   // 32 registers per slot
+static constexpr int SID_SLOTS_DF00 = 40;  // $DF00-$DFFF: an FM tune's OPL chip
 
 // PSID v2+ flags: bits 2-3 are the video standard, bits 4-5 the SID model.
 static constexpr uint16_t PSID_CLOCK_MASK = 0x0C;
@@ -90,8 +91,8 @@ extern "C" {
         uint16_t flags;            // v2+         // Offset 0x76
         uint8_t startPage;         // v2+         // Offset 0x78
         uint8_t pageLength;        // v2+         // Offset 0x79
-        uint8_t secondSIDAddress;  // v3+         // Offset 0x7A
-        uint8_t thirdSIDAddress;   // v4+         // Offset 0x7B
+        uint8_t secondSIDAddress;  // v3+         // Offset 0x7A (v5: chip layout)
+        uint8_t thirdSIDAddress;   // v4+         // Offset 0x7B (v5: second chip)
     };
 #pragma pack(pop)
 
@@ -141,6 +142,8 @@ extern "C" {
         uint8_t* fileBuffer;
         uint32_t fileSize;
         uint32_t dataStart;
+        uint32_t musicSize;
+        std::vector<uint16_t> extraSids;   // every chip the header names after $D400
         AnalysisResults analysis;
         bool isLoaded;
 
@@ -170,6 +173,8 @@ extern "C" {
         sidState.fileBuffer = nullptr;
         sidState.fileSize = 0;
         sidState.dataStart = 0;
+        sidState.musicSize = 0;
+        sidState.extraSids.clear();
         sidState.isLoaded = false;
 
         sidState.cleanName.clear();
@@ -260,10 +265,13 @@ extern "C" {
         sidState.fileBuffer = newBuffer;
         sidState.fileSize = size;
         sidState.dataStart = dataStart;
+        sidState.musicSize = musicSize;
+        sidState.extraSids.assign(psid.extraSids, psid.extraSids + psid.extraSidCount);
         sidState.cleanMagicID = magicID;
-        sidState.cleanName = cleanSIDString(header.name, PSID_STRING_LENGTH);
-        sidState.cleanAuthor = cleanSIDString(header.author, PSID_STRING_LENGTH);
-        sidState.cleanCopyright = cleanSIDString(header.copyright, PSID_STRING_LENGTH);
+        const psid5::Text text = psid5::find_text(header.version, header.name);
+        sidState.cleanName = cleanSIDString(text.at[0], text.length[0]);
+        sidState.cleanAuthor = cleanSIDString(text.at[1], text.length[1]);
+        sidState.cleanCopyright = cleanSIDString(text.at[2], text.length[2]);
 
         cpu_init();
         cpu_set_tracking(false);
@@ -321,7 +329,7 @@ extern "C" {
         cpu_set_tracking(false);
         cpu_setup_c64_env();
 
-        uint32_t musicSize = sidState.fileSize - sidState.dataStart;
+        uint32_t musicSize = sidState.musicSize;
         uint8_t* musicData = sidState.fileBuffer + sidState.dataStart;
         for (uint32_t i = 0; i < musicSize; i++) {
             cpu_write_memory(sidState.header.loadAddress + i, musicData[i]);
@@ -473,7 +481,9 @@ extern "C" {
             for (int reg = 0; reg < c64io::SID_REGISTERS; reg++) {
                 sidState.analysis.sidRegisterWrites[reg] += cpu_get_sid_writes(reg);
             }
-            for (uint32_t slot = 0; slot < SID_SLOT_COUNT; slot++) {
+            const bool needsFm = sidState.header.version >= 5 && (sidState.header.flags & psid5::FLAG_FM);
+            const uint32_t slotCount = needsFm ? SID_SLOTS_DF00 : SID_SLOT_COUNT;
+            for (uint32_t slot = 0; slot < slotCount; slot++) {
                 if (cpu_get_sid_chip_used(slot)) {
                     sidState.analysis.sidChipsUsed[slot] = true;
                 }
@@ -520,15 +530,13 @@ extern "C" {
 
         free(cleanMemorySnapshot);
 
-        // Every C64 has a SID at $D400, and a v3/v4 header names the address of
-        // the second and third ($Dxx0, even xx in $42-$7F or $E0-$FE).
+        // Every C64 has a SID at $D400, and a v3+ header names the others.
         sidState.analysis.sidChipsUsed[0] = true;
-        for (uint8_t b : { sidState.header.secondSIDAddress, sidState.header.thirdSIDAddress }) {
-            const uint16_t addr = c64env::sid_address(b);
+        for (uint16_t addr : sidState.extraSids) {
             if (addr >= c64io::IO_EXPANSION_BASE) {
                 sidState.analysis.sidChipsUsed[SID_SLOTS_D400 + ((addr - c64io::IO_EXPANSION_BASE) >> SID_SLOT_SHIFT)] = true;
             }
-            else if (addr) {
+            else {
                 sidState.analysis.sidChipsUsed[(addr - c64io::SID_BASE) >> SID_SLOT_SHIFT] = true;
             }
         }
@@ -575,9 +583,42 @@ extern "C" {
         case 4: return sidState.header.songs;
         case 5: return sidState.header.startSong;
         case 6: return sidState.header.flags;
-        case 7: return sidState.fileSize - sidState.dataStart;
+        case 7: return sidState.musicSize;
         default: return 0;
         }
+    }
+
+    // Replace one text field of a v5 header, whose fields share one area: 32
+    // bytes each when they all fit that, otherwise one straight after another.
+    static void set_v5_text(int field, const char* value) {
+        char* area = sidState.header.name;
+        const psid5::Text text = psid5::find_text(sidState.header.version, area);
+        std::string fields[3];
+        size_t others = 0;
+        bool fixedLayout = true;
+        for (int i = 0; i < 3; i++) {
+            if (i == field) continue;
+            fields[i].assign(text.at[i], text.length[i]);
+            others += fields[i].size();
+            if (fields[i].size() > PSID_STRING_LENGTH) fixedLayout = false;
+        }
+        fields[field].assign(value, strnlen(value, PSID_STRING_LENGTH - 1));
+
+        char packed[psid5::TEXT_SIZE] = { 0 };
+        if (fixedLayout) {
+            for (int i = 0; i < 3; i++) memcpy(packed + i * PSID_STRING_LENGTH, fields[i].data(), fields[i].size());
+        }
+        else {
+            // Two terminators; an empty field would make the area unreadable.
+            fields[field].resize(std::min(fields[field].size(), psid5::TEXT_SIZE - 2 - others));
+            if (fields[field].empty()) fields[field] = " ";
+            size_t at = 0;
+            for (const std::string& f : fields) {
+                memcpy(packed + at, f.data(), f.size());
+                at += f.size() + 1;
+            }
+        }
+        memcpy(area, packed, sizeof(packed));
     }
 
     EMSCRIPTEN_KEEPALIVE
@@ -601,6 +642,13 @@ extern "C" {
             cleanTarget = &sidState.cleanCopyright;
             break;
         default:
+            return;
+        }
+
+        if (sidState.header.version >= 5) {
+            set_v5_text(field, value);
+            const psid5::Text text = psid5::find_text(sidState.header.version, sidState.header.name);
+            *cleanTarget = cleanSIDString(text.at[field], text.length[field]);
             return;
         }
 

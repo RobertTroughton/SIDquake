@@ -121,7 +121,7 @@ async function measure(cfg, method, env, tune) {
     for (const t of tunes) {
         const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, 'SID', t)));
         const h = parseSidHeader(bytes);
-        const chips = 1 + (h.secondSidAddress ? 1 : 0) + (h.thirdSidAddress ? 1 : 0);
+        const chips = 1 + h.extraSidAddresses.length;
         const p = playCycleProfile(M, bytes, { initAddress: h.initAddress, playAddress: h.playAddress,
             loadAddress: h.loadAddress, subtune: Math.max(0, h.startSong - 1), frames: SKIP + FRAMES });
         if (!p) { console.log(`${t}: init did not return, skipped`); continue; }

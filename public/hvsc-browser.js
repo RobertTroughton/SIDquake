@@ -928,6 +928,7 @@ window.hvscBrowser = (function () {
 
         let html = '';
         if (isUnsupported(entry.meta)) html += `<div class="sid-info-note">RSID — preview only; not usable in the SIDquake tool.</div>`;
+        if (player.needsFm && player.needsFm()) html += `<div class="sid-info-note">This tune uses an FM OPL sound chip, which SIDquake doesn't emulate. Only its SID part plays.</div>`;
         if (title) html += `<div class="sid-info-row"><span class="sid-info-label">Title</span><span class="sid-info-value">${escapeHtml(title)}</span></div>`;
         if (author) html += `<div class="sid-info-row"><span class="sid-info-label">Author</span><span class="sid-info-value">${escapeHtml(author)}</span></div>`;
         if (copyright) html += `<div class="sid-info-row"><span class="sid-info-label">Copyright</span><span class="sid-info-value">${escapeHtml(copyright)}</span></div>`;

@@ -19,5 +19,7 @@ Read `docs/PLAYBACK.md` first.
 - `wasm/libsidplayfp/` and `wasm/resid/` are vendored; local patches are
   minimal and recorded in `wasm/libsidplayfp/README.SIDquake.md`.
 - Chip model `auto` means each tune's header decides, per chip for 2SID/3SID.
-- Nothing automated covers playback; `public/tests/engine-test.html` is the
+- SID format v5 rules live in `wasm/psid_v5.h` and `public/psid.js`; keep the two
+  in step (`scripts/test-psid-v5.js`).
+- Apart from that test, nothing automated covers playback; `public/tests/engine-test.html` is the
   manual comparison page.

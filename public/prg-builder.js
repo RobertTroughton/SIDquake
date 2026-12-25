@@ -833,7 +833,11 @@ class SIDquakePRGExporter {
         // contains no embedded address, so the payload starts immediately.
         // (Music data legitimately starting with bytes that happen to equal
         // the load address must NOT be stripped.)
-        const musicData = modifiedSID.slice(dataStart);
+        // A v5 file can end with a song length table (flags bit 10, four bytes a
+        // song), which is not part of the tune.
+        const hasSongLengths = version >= 5 && (view.getUint16(0x76, false) & 0x400);
+        const dataEnd = modifiedSID.length - (hasSongLengths ? view.getUint16(0x0E, false) * 4 : 0);
+        const musicData = modifiedSID.slice(dataStart, dataEnd);
 
         return {
             data: musicData,
